@@ -1,24 +1,29 @@
 ///|
+using @path {type Path}
+
+///|
 /// File entry with metadata for enhanced list_files output
+#derive(ToJson, FromJson)
 priv struct FileEntry {
   name : String
   kind : String // "file", "directory", "symlink", etc.
-  size : Int? // Size in bytes for files, None for directories
+  size : Int32? // Size in bytes for files, None for directories
   is_hidden : Bool
-} derive(ToJson, FromJson)
+}
 
 ///|
 /// Enhanced list_files result with metadata
+#derive(ToJson, FromJson)
 struct ListFilesResult {
   path : String
   entries : Array[FileEntry]
-  total_count : Int
-  file_count : Int
-  directory_count : Int
-} derive(ToJson, FromJson)
+  total_count : Int32
+  file_count : Int32
+  directory_count : Int32
+}
 
 ///|
-pub impl Show for ListFilesResult with output(
+pub impl Show for ListFilesResult with fn output(
   result : ListFilesResult,
   logger : &Logger,
 ) -> Unit {
@@ -53,12 +58,12 @@ async fn execute_list_files(
   manager : @file.Manager,
   path : String,
 ) -> ListFilesResult {
-  let resolved_path = if @pathx.is_absolute(path) {
-    path.view()
+  let resolved_path = if Path::is_absolute(path) {
+    path
   } else {
-    @pathx.join(manager.cwd, path)
+    Path::join(manager.cwd, path).to_string()
   }
-  let resolved_path = @pathx.resolve(resolved_path)
+  let resolved_path = Path::resolve(resolved_path).to_string()
   let entries = @fsx.list_directory(resolved_path)
   let mut file_count = 0
   let mut directory_count = 0
@@ -95,20 +100,34 @@ async fn execute_list_files(
 }
 
 ///|
-pub fn new(manager : @file.Manager) -> @tool.Tool[ListFilesResult] {
+impl @tool.ToolOutput for ListFilesResult with fn to_message(self) {
+  @ai.tool_message(content=self.to_string(), tool_call_id="")
+}
+
+///|
+pub fn new(manager : @file.Manager) -> @tool.Tool {
   @tool.new(
     description="List files in a directory",
     name="list_files",
     schema~,
-    async fn(args) -> @tool.ToolResult[ListFilesResult] noraise {
-      let { path } : InputPath = @json.from_json(args) catch {
+    async fn(args) -> @tool.ToolResult noraise {
+      let { path, } : InputPath = @json.from_json(args) catch {
         // TODO(upstream): weird error when missing `_ => `
-        _ => return @tool.error("Error: 'path' parameter is required")
+        _ => return @tool.failed("Error: 'path' parameter is required")
       }
       let result = execute_list_files(manager, path) catch {
-        error => return @tool.error("Error listing files: \{error}")
+        error => return @tool.failed("Error listing files: \{error}")
       }
-      @tool.ok(result)
+      @tool.success(result)
     },
   )
 }
+
+///|
+pub extend ListFilesResult with ToJson::{to_json}
+
+///|
+pub extend ListFilesResult with @moonbitlang/core/json.FromJson::{from_json}
+
+///|
+pub extend ListFilesResult with Show::{to_string, output}

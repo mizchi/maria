@@ -1,29 +1,38 @@
 ///|
+using @path {type Path}
+
+///|
+#derive(ToJson, FromJson)
 struct ReadFileToolResult {
   path : String
   content : String
-  start_line : Int
-  end_line : Int
-} derive(ToJson, FromJson)
+  start_line : Int32
+  end_line : Int32
+}
 
 ///|
-const MaxReadFileTokens : Int = 25000
+impl @tool.ToolOutput for ReadFileToolResult with fn to_message(self) {
+  @ai.tool_message(content=self.to_string(), tool_call_id="")
+}
 
 ///|
-fn count_file_tokens(content : String) -> Int raise {
+const MaxReadFileTokens : Int32 = 25000
+
+///|
+fn count_file_tokens(content : String) -> Int32 raise {
   let encoding = @tiktoken.cl100k_base()
   encoding.encode(content).length()
 }
 
 ///|
-pub impl Show for ReadFileToolResult with output(
+pub impl Show for ReadFileToolResult with fn output(
   self : ReadFileToolResult,
   logger : &Logger,
 ) -> Unit {
   match self {
     // ReadDirectoryResult({ path, display, .. }) =>
     //   logger.write_string("Directory: \{path}\nEntries:\n\{display}")
-    { path, content, start_line, end_line } => {
+    { path, content, start_line, end_line, } => {
       let lines = content.split("\n").to_array()
       let expected_lines = end_line - start_line + 1
       // When content field has been trimmed to only contain the selected range
@@ -33,7 +42,7 @@ pub impl Show for ReadFileToolResult with output(
       let selected_lines = if lines.length() == expected_lines {
         lines
       } else {
-        lines[start_line - 1:end_line].to_array()
+        lines[start_line - 1:end_line].to_owned()
       }
       let width = end_line.to_string().length()
       let selected_content = selected_lines
@@ -55,19 +64,19 @@ test "ReadFileInput::from_json" {
 
   // ReadFileInput::from_json(@json.parse(json), "")
   let data : ReadFileInput = @json.from_json(json1)
-  @json.inspect(data, content={
+  json_inspect(data, content={
     "path": "example.mbt",
     "start_line": 5,
     "end_line": 10,
   })
   let json2 : Json = { "path": "example.mbt" }
   let data2 : ReadFileInput = @json.from_json(json2)
-  @json.inspect(data2, content={ "path": "example.mbt" })
+  json_inspect(data2, content={ "path": "example.mbt" })
   let json3 : Json = { "path": "example.mbt", "start_line": 2 }
   let data3 : ReadFileInput = @json.from_json(json3)
-  @json.inspect(data3, content={ "path": "example.mbt", "start_line": 2 })
+  json_inspect(data3, content={ "path": "example.mbt", "start_line": 2 })
   let json4 : Json = { "path": "x", "end_line": 2 }
-  @json.inspect((@json.from_json(json4) : ReadFileInput), content={
+  json_inspect((@json.from_json(json4) : ReadFileInput), content={
     "path": "x",
     "end_line": 2,
   })
@@ -77,30 +86,29 @@ test "ReadFileInput::from_json" {
 async fn execute_read_file_tool(
   manager : @file.Manager,
   args : Json,
-) -> @tool.ToolResult[ReadFileToolResult] noraise {
+) -> @tool.ToolResult noraise {
   // Parse required path parameter
-  let { path, start_line, end_line } : ReadFileInput = @json.from_json(args) catch {
+  let { path, start_line, end_line, } : ReadFileInput = @json.from_json(args) catch {
     error =>
-      return @tool.error(
+      return @tool.failed(
         "Error: Invalid arguments provided to read_file tool: \{error}",
-        error~,
       )
   }
   try {
     // Resolve file path
-    let resolved_path = if @pathx.is_absolute(path) {
-      path.view()
+    let resolved_path = if Path::is_absolute(path) {
+      path
     } else {
-      @pathx.join(manager.cwd, path)
+      Path::join(manager.cwd, path).to_string()
     }
-    let resolved_path = @pathx.resolve(resolved_path)
+    let resolved_path = Path::resolve(resolved_path).to_string()
 
     // Check if file exists
     if !@fsx.exists(resolved_path) {
-      return @tool.error("Error reading file: File not found: \{path}")
+      return @tool.failed("Error reading file: File not found: \{path}")
     }
     if @fsx.kind(resolved_path) is Directory {
-      return @tool.error("Error reading file: Path is a directory: \{path}")
+      return @tool.failed("Error reading file: Path is a directory: \{path}")
     }
 
     // Open and read the file
@@ -125,9 +133,9 @@ async fn execute_read_file_tool(
     let start_line = match start_line {
       Some(n) =>
         if n < 1 {
-          return @tool.error("Error: start_line must be >= 1, got \{n}")
+          return @tool.failed("Error: start_line must be >= 1, got \{n}")
         } else if n > lines.length() {
-          return @tool.error(
+          return @tool.failed(
             "Error: start_line (\{n}) must be <= total lines (\{lines.length()}), got \{n}",
           )
         } else {
@@ -138,10 +146,10 @@ async fn execute_read_file_tool(
     let end_line = match end_line {
       Some(end_line) => {
         if end_line < 1 {
-          return @tool.error("Error: end_line must be >= 1, got \{end_line}")
+          return @tool.failed("Error: end_line must be >= 1, got \{end_line}")
         }
         if end_line <= start_line {
-          return @tool.error(
+          return @tool.failed(
             "Error: end_line (\{end_line}) must be greater than start_line (\{start_line})",
           )
         }
@@ -156,10 +164,7 @@ async fn execute_read_file_tool(
     let selected_content = lines[start_line - 1:end_line].join("\n")
     let selected_token_count = count_file_tokens(selected_content) catch {
       error =>
-        return @tool.error(
-          "Error: Failed to count tokens for file: \{error}",
-          error~,
-        )
+        return @tool.failed("Error: Failed to count tokens for file: \{error}")
     }
     if selected_token_count > MaxReadFileTokens {
       let error_message = if has_range {
@@ -167,16 +172,16 @@ async fn execute_read_file_tool(
       } else {
         "Error: File content is too large (> 25000 tokens). Use start_line and end_line to read a smaller range of the file, or use <search_files> to find a specific part of the file to read."
       }
-      return @tool.error(error_message)
+      return @tool.failed(error_message)
     }
-    return @tool.ok({ path, content, start_line, end_line })
+    return @tool.success({ path, content, start_line, end_line, })
   } catch {
-    error => @tool.error("Error reading file: \{error}", error~)
+    error => @tool.failed("Error reading file: \{error}")
   }
 }
 
 ///|
-pub fn new(manager : @file.Manager) -> @tool.Tool[ReadFileToolResult] {
+pub fn new(manager : @file.Manager) -> @tool.Tool {
   @tool.new(
     description=(
       #|Read the contents of a file at the specified path.
@@ -191,10 +196,17 @@ pub fn new(manager : @file.Manager) -> @tool.Tool[ReadFileToolResult] {
     ),
     name="read_file",
     schema~,
-    @tool.ToolFn(async fn(
-      args,
-    ) -> @tool.ToolResult[ReadFileToolResult] noraise {
+    @tool.ToolFn(async fn(args) -> @tool.ToolResult noraise {
       execute_read_file_tool(manager, args)
     }),
   )
 }
+
+///|
+pub extend ReadFileToolResult with ToJson::{to_json}
+
+///|
+pub extend ReadFileToolResult with @moonbitlang/core/json.FromJson::{from_json}
+
+///|
+pub extend ReadFileToolResult with Show::{to_string, output}

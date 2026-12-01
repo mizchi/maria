@@ -1,18 +1,23 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "moonbitlang/maria/cmd/main/argument"
 
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
 // Values
 
 // Errors
+#derive(@debug.Debug, @json.ToJson)
 pub(all) suberror InvalidArgument {
   InvalidArgument(String)
 }
-pub impl Show for InvalidArgument
-pub impl ToJson for InvalidArgument
+pub fn InvalidArgument::to_json(Self) -> @json.Json
+pub fn InvalidArgument::to_repr(Self) -> @debug.Repr
 
 // Types and methods
 
 // Type aliases
 
 // Traits
-

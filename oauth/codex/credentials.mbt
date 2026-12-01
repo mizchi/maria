@@ -1,17 +1,22 @@
 ///|
-pub struct Credentials {
+using @path {type Path}
+
+///|
+#derive(Debug, ToJson, FromJson)
+pub(all) struct Credentials {
   idToken : String
   accessToken : String
   refreshToken : String
   accountId : String
-} derive(Show, ToJson, FromJson)
+}
 
 ///|
+#derive(Debug)
 pub struct IdTokenClaims {
   email : String
   chatgptAccountId : String
   chatgptPlanType : String
-} derive(Show)
+}
 
 ///|
 fn add_base64_padding(s : String) -> String {
@@ -34,20 +39,20 @@ fn parse_jwt(token : String) -> Json raise Error {
   if parts.length() != 3 {
     raise ParseError("Invalid JWT format")
   }
-  let padded = add_base64_padding(parts[1].to_string())
+  let padded = add_base64_padding(parts[1].to_owned())
   let payload = @base64.decode(padded, url_safe=true) catch {
     err => {
-      println("ERROR in base64.decode: \{err}")
+      println("ERROR in base64.decode: \{@debug.to_string(err)}")
       println("Input: \{padded}")
-      raise ParseError("Base64 decode failed: \{err}")
+      raise ParseError("Base64 decode failed: \{@debug.to_string(err)}")
     }
   }
   let payload_str = @encoding/utf8.decode(payload)
   @json.parse(payload_str) catch {
     err => {
-      println("ERROR in @json.parse: \{err}")
+      println("ERROR in @json.parse: \{@debug.to_string(err)}")
       println("Decoded payload: \{payload_str}")
-      raise ParseError("JSON parse failed: \{err}")
+      raise ParseError("JSON parse failed: \{@debug.to_string(err)}")
     }
   }
 }
@@ -89,7 +94,7 @@ pub fn extract_token_claims(token : String) -> IdTokenClaims raise Error {
 fn get_home() -> String {
   @os.home() catch {
     err => {
-      println("ERROR in @os.home(): \{err}")
+      println("ERROR in @os.home(): \{@debug.to_string(err)}")
       abort("Failed to get home directory")
     }
   }
@@ -97,18 +102,18 @@ fn get_home() -> String {
 
 ///|
 fn get_credentials_path() -> String {
-  @pathx.join(get_home(), CREDENTIALS_FILE)
+  Path::join(get_home(), CREDENTIALS_FILE).to_string()
 }
 
 ///|
 fn get_codex_auth_path() -> String {
-  @pathx.join(get_home(), CODEX_AUTH_FILE)
+  Path::join(get_home(), CODEX_AUTH_FILE).to_string()
 }
 
 ///|
-async fn save_credentials(credentials : Credentials) -> Unit {
+pub async fn save_credentials(credentials : Credentials) -> Unit {
   let path = get_credentials_path()
-  let dir = @pathx.dirname(path)
+  let dir = Path::dirname(path).to_string()
   @fsx.make_directory(dir, recursive=true, exists_ok=true)
   @fsx.write_to_file(path, credentials.to_json().stringify(), create=0o600)
 }
@@ -116,7 +121,7 @@ async fn save_credentials(credentials : Credentials) -> Unit {
 ///|
 async fn try_load_from_codex() -> Credentials? {
   let codex_path = get_codex_auth_path()
-  if not(@fsx.exists_as_file(codex_path)) {
+  if !@fsx.exists_as_file(codex_path) {
     return None
   }
   try {
@@ -146,7 +151,7 @@ async fn try_load_from_codex() -> Credentials? {
       refreshToken: refresh_token,
       accountId: account_id,
     }
-    println("[INFO] Imported credentials from codex CLI")
+    logger.info("Imported credentials from codex CLI")
     save_credentials(credentials)
     Some(credentials)
   } catch {
@@ -167,3 +172,35 @@ pub async fn load_credentials() -> Credentials raise Error {
   }
   raise ParseError("Credentials file not found")
 }
+
+///|
+/// Returns true if credentials file exists (either our own or from codex CLI)
+pub async fn credentials_exist() -> Bool {
+  let path = get_credentials_path()
+  if @fsx.exists_as_file(path) {
+    return true
+  }
+  let codex_path = get_codex_auth_path()
+  @fsx.exists_as_file(codex_path)
+}
+
+///|
+/// Deletes the credentials file if it exists
+pub async fn delete_credentials() -> Unit {
+  let path = get_credentials_path()
+  if @fsx.exists_as_file(path) {
+    @fsx.remove(path)
+  }
+}
+
+///|
+pub extend Credentials with @moonbitlang/core/debug.Debug::{to_repr}
+
+///|
+pub extend Credentials with ToJson::{to_json}
+
+///|
+pub extend Credentials with @moonbitlang/core/json.FromJson::{from_json}
+
+///|
+pub extend IdTokenClaims with @moonbitlang/core/debug.Debug::{to_repr}

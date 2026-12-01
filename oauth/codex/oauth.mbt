@@ -1,12 +1,13 @@
 ///|
-struct TokenResponse {
+#derive(Debug)
+pub struct TokenResponse {
   id_token : String
   access_token : String
   refresh_token : String
-} derive(Show)
+}
 
 ///|
-impl @json.FromJson for TokenResponse with from_json(
+impl @json.FromJson for TokenResponse with fn from_json(
   json : Json,
   path : @json.JsonPath,
 ) -> TokenResponse raise @json.JsonDecodeError {
@@ -32,21 +33,26 @@ impl @json.FromJson for TokenResponse with from_json(
         (path, "TokenResponse: missing 'refresh_token'"),
       )
   }
-  { id_token, access_token, refresh_token }
+  { id_token, access_token, refresh_token, }
 }
 
 ///|
-fn generate_state() -> String {
+pub fn generate_state() -> String {
   let bytes = generate_random_bytes(32)
   strip_padding(@base64.encode(bytes, url_safe=true))
 }
 
 ///|
-fn build_authorize_url(pkce : PkceCodes, state : String) -> String {
+pub fn build_authorize_url(
+  pkce : PkceCodes,
+  state : String,
+  redirect_uri? : String,
+) -> String {
+  let redirect_uri = redirect_uri.unwrap_or(REDIRECT_URI)
   let params = [
     ("response_type", "code"),
     ("client_id", CLIENT_ID),
-    ("redirect_uri", REDIRECT_URI),
+    ("redirect_uri", redirect_uri),
     ("scope", "openid profile email offline_access"),
     ("code_challenge", pkce.code_challenge),
     ("code_challenge_method", "S256"),
@@ -64,10 +70,10 @@ fn build_authorize_url(pkce : PkceCodes, state : String) -> String {
 
 ///|
 fn url_encode(s : String) -> String {
-  let buf = StringBuilder::new()
+  let buf = StringBuilder()
   for c in s {
     match c {
-      'A'..='Z' | 'a'..='z' | '0'..='9' | '-' | '_' | '.' | '~' =>
+      'A'..<='Z' | 'a'..<='z' | '0'..<='9' | '-' | '_' | '.' | '~' =>
         buf.write_char(c)
       _ => {
         let bytes = @encoding/utf8.encode(c.to_string())
@@ -75,7 +81,7 @@ fn url_encode(s : String) -> String {
           let hex = b.to_int()
           let high = (hex >> 4) & 0xF
           let low = hex & 0xF
-          let hex_char = fn(n : Int) -> Char {
+          let hex_char = fn(n : Int32) -> Char {
             if n < 10 {
               ('0'.to_int() + n).unsafe_to_char()
             } else {
@@ -93,14 +99,16 @@ fn url_encode(s : String) -> String {
 }
 
 ///|
-async fn exchange_code_for_tokens(
+pub async fn exchange_code_for_tokens(
   code : String,
   pkce : PkceCodes,
+  redirect_uri? : String,
 ) -> TokenResponse raise Error {
+  let redirect_uri = redirect_uri.unwrap_or(REDIRECT_URI)
   let body_params = [
     ("grant_type", "authorization_code"),
     ("code", code),
-    ("redirect_uri", REDIRECT_URI),
+    ("redirect_uri", redirect_uri),
     ("client_id", CLIENT_ID),
     ("code_verifier", pkce.code_verifier),
   ]
@@ -112,7 +120,7 @@ async fn exchange_code_for_tokens(
   let (response, data) = @http.post("\{OAUTH_ISSUER}/oauth/token", body, headers={
     "Content-Type": "application/x-www-form-urlencoded",
   })
-  guard response.code is (200..=299) else {
+  guard response.code is (200..<=299) else {
     let error_text = data.text()
     raise OAuthError("Token exchange failed: \{response.code} - \{error_text}")
   }
@@ -121,7 +129,7 @@ async fn exchange_code_for_tokens(
 
 ///|
 fn url_decode(s : StringView) -> String {
-  let buf = StringBuilder::new()
+  let buf = StringBuilder()
   let chars = s.to_array()
   let mut i = 0
   while i < chars.length() {
@@ -129,11 +137,11 @@ fn url_decode(s : StringView) -> String {
     if c == '%' && i + 2 < chars.length() {
       let hex1 = chars[i + 1]
       let hex2 = chars[i + 2]
-      fn hex_val(c : Char) -> Int? {
+      fn hex_val(c : Char) -> Int32? {
         match c {
-          '0'..='9' => Some(c.to_int() - '0'.to_int())
-          'A'..='F' => Some(c.to_int() - 'A'.to_int() + 10)
-          'a'..='f' => Some(c.to_int() - 'a'.to_int() + 10)
+          '0'..<='9' => Some(c.to_int() - '0'.to_int())
+          'A'..<='F' => Some(c.to_int() - 'A'.to_int() + 10)
+          'a'..<='f' => Some(c.to_int() - 'a'.to_int() + 10)
           _ => None
         }
       }
@@ -158,8 +166,8 @@ fn url_decode(s : StringView) -> String {
 }
 
 ///|
-fn parse_query_string(query : StringView) -> Map[String, String] {
-  let result : Map[String, String] = {}
+pub fn parse_query_string(query : StringView) -> Map[String, String] {
+  let result : Map[String, String] = Map([])
   if query.is_empty() {
     return result
   }
@@ -176,9 +184,9 @@ fn parse_query_string(query : StringView) -> Map[String, String] {
 pub async fn start_oauth_flow() -> Credentials raise Error {
   let pkce = generate_pkce()
   let state = generate_state()
-  let result : Ref[Credentials?] = Ref::new(None)
-  let error_ref : Ref[Error?] = Ref::new(None)
-  let done = Ref::new(false)
+  let result : Ref[Credentials?] = Ref(None)
+  let error_ref : Ref[Error?] = Ref(None)
+  let done = Ref(false)
   let auth_url = build_authorize_url(pkce, state)
   println("\nOpen this URL in your browser to login:\n")
   println("   \{auth_url}\n")
@@ -186,7 +194,7 @@ pub async fn start_oauth_flow() -> Credentials raise Error {
     _ => ()
   }
   let router = @httpx.Router::new()
-  router.add_handler(@httpx.Method::Get, "/auth/callback", fn(r, w) {
+  router.add_handler(@httpx.Method::Get, "/auth/callback", (r, w) => {
     let path = r.path
     let parts = path.split("?").to_array()
     let query_string : StringView = if parts.length() > 1 {
@@ -265,10 +273,10 @@ pub async fn start_oauth_flow() -> Credentials raise Error {
     }
   })
   let server = @httpx.Server::new("[::1]", CALLBACK_PORT, reuse_addr=true)
-  @async.with_task_group(fn(group) {
-    group.spawn_bg(fn() { server.serve(router.handler()) }, no_wait=true)
-    @async.with_timeout(300_000, error=OAuthError("Login timeout"), fn() {
-      while not(done.val) {
+  @async.with_task_group(group => {
+    group.spawn_bg(() => server.serve(router.handler()), no_wait=true)
+    @async.with_timeout(300_000, error=OAuthError("Login timeout"), () => {
+      while !done.val {
         @async.sleep(100)
       }
     })
@@ -294,3 +302,6 @@ async fn open_browser(url : String) -> Unit raise Error {
   }
   ()
 }
+
+///|
+pub extend TokenResponse with @moonbitlang/core/debug.Debug::{to_repr}

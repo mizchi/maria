@@ -1,20 +1,27 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "moonbitlang/maria/internal/uri"
 
+import {
+  "moonbitlang/core/debug",
+}
+
 // Values
 
 // Errors
 type ParseError
 
 // Types and methods
+#derive(Eq, @debug.Debug)
 pub struct Authority {
   mut userinfo : StringView?
   mut host : StringView
-  mut port : Int?
+  mut port : Int32?
 }
-pub impl Eq for Authority
-pub impl Show for Authority
+pub fn Authority::equal(Self, Self) -> Bool
+pub fn Authority::not_equal(Self, Self) -> Bool
+pub fn Authority::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
 pub struct Uri {
   mut scheme : StringView
   mut authority : Authority?
@@ -22,11 +29,11 @@ pub struct Uri {
   mut query : StringView?
   mut fragment : StringView?
 }
+pub fn Uri::equal(Self, Self) -> Bool
+pub fn Uri::not_equal(Self, Self) -> Bool
 pub fn Uri::parse(StringView) -> Self raise ParseError
-pub impl Eq for Uri
-pub impl Show for Uri
+pub fn Uri::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 
 // Traits
-

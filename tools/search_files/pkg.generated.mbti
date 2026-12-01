@@ -1,25 +1,27 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "moonbitlang/maria/tools/search_files"
 
-import(
-  "moonbitlang/core/json"
-  "moonbitlang/maria/tool"
-)
+import {
+  "moonbitlang/core/json",
+  "moonbitlang/maria/tool",
+}
 
 // Values
-pub fn new(String) -> @tool.Tool[SearchFilesResult]
+pub fn new(String) -> @tool.Tool
 
 pub let prompt : String
 
 // Errors
 
 // Types and methods
+#derive(@json.FromJson, @json.ToJson)
 type SearchFilesResult
+pub fn SearchFilesResult::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn SearchFilesResult::output(Self, &Logger) -> Unit
+pub fn SearchFilesResult::to_json(Self) -> @json.Json
+pub fn SearchFilesResult::to_string(Self) -> String
 pub impl Show for SearchFilesResult
-pub impl ToJson for SearchFilesResult
-pub impl @json.FromJson for SearchFilesResult
 
 // Type aliases
 
 // Traits
-

@@ -1,10 +1,11 @@
 ///|
+#derive(ToJson, Eq, Debug)
 pub enum Message {
   User(String)
   System(String)
   Assistant(String, tool_calls~ : Array[ToolCall])
   Tool(String, tool_call_id~ : String)
-} derive(ToJson, Eq, Show)
+}
 
 ///|
 pub fn user_message(content~ : String) -> Message {
@@ -19,7 +20,7 @@ pub fn system_message(content~ : String) -> Message {
 ///|
 pub fn assistant_message(
   content~ : String,
-  tool_calls? : Array[ToolCall] = [],
+  tool_calls~ : Array[ToolCall] = [],
 ) -> Message {
   Message::Assistant(content, tool_calls~)
 }
@@ -40,31 +41,57 @@ pub fn Message::content(self : Message) -> String {
 }
 
 ///|
+#derive(ToJson, Eq, Debug)
 pub struct ToolCall {
   id : String
   name : String
   arguments : String?
-} derive(ToJson, Eq, Show)
+}
 
 ///|
 pub fn tool_call(id~ : String, name~ : String, arguments? : String) -> ToolCall {
-  ToolCall::{ id, name, arguments }
+  ToolCall::{ id, name, arguments, }
 }
 
 ///|
+#derive(Eq, Debug)
 pub struct Usage {
-  input_tokens : Int
-  output_tokens : Int
-  total_tokens : Int
-  cache_read_tokens : Int?
-} derive(Eq, Show)
+  input_tokens : Int32
+  output_tokens : Int32
+  total_tokens : Int32
+  cache_read_tokens : Int32?
+}
 
 ///|
 pub fn usage(
-  input_tokens~ : Int,
-  output_tokens~ : Int,
-  total_tokens? : Int = input_tokens + output_tokens,
-  cache_read_tokens? : Int,
+  input_tokens~ : Int32,
+  output_tokens~ : Int32,
+  total_tokens~ : Int32 = input_tokens + output_tokens,
+  cache_read_tokens? : Int32,
 ) -> Usage {
-  Usage::{ input_tokens, output_tokens, total_tokens, cache_read_tokens }
+  Usage::{ input_tokens, output_tokens, total_tokens, cache_read_tokens, }
 }
+
+///|
+pub extend Message with ToJson::{to_json}
+
+///|
+pub extend Message with Eq::{not_equal, equal}
+
+///|
+pub extend Message with @moonbitlang/core/debug.Debug::{to_repr}
+
+///|
+pub extend ToolCall with ToJson::{to_json}
+
+///|
+pub extend ToolCall with Eq::{not_equal, equal}
+
+///|
+pub extend ToolCall with @moonbitlang/core/debug.Debug::{to_repr}
+
+///|
+pub extend Usage with Eq::{not_equal, equal}
+
+///|
+pub extend Usage with @moonbitlang/core/debug.Debug::{to_repr}

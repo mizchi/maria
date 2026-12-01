@@ -1,86 +1,87 @@
 ///|
+/// Manages command history with navigation, size limits, and event notification.
 priv struct HistoryManager {
   history : @deque.Deque[BytesView]
-  mut index : Int
-  size : Int
+  mut index : Int32
+  size : Int32
   events : @aqueue.Queue[@deque.Deque[BytesView]]
 }
 
 ///|
-fn HistoryManager::new(size : Int) -> HistoryManager {
+/// Create a history manager with the given maximum entry count.
+fn HistoryManager::new(size : Int32) -> HistoryManager {
   HistoryManager::{
-    history: @deque.new(),
+    history: @deque.Deque([]),
     index: -1,
     size,
-    events: @aqueue.Queue::new(kind=Unbounded),
+    events: @aqueue.Queue(kind=Unbounded),
   }
 }
 
 ///|
+/// Whether forward navigation (toward newer entries) is possible.
 fn HistoryManager::can_navigate_to_next(self : HistoryManager) -> Bool {
   self.index > -1 && self.history.length() > 0
 }
 
 ///|
+/// Whether backward navigation (toward older entries) is possible.
 fn HistoryManager::can_navigate_to_prev(self : HistoryManager) -> Bool {
   self.index < self.history.length() - 1
 }
 
 ///|
-fn BytesView::has_prefix(self : BytesView, prefix : BytesView) -> Bool {
-  if self.length() <= prefix.length() {
-    return false
-  }
-  for i in 0..<prefix.length() {
-    if self[i] != prefix[i] {
-      return false
+/// Remove leading spaces.
+fn BytesView::trim_start(self : BytesView) -> BytesView {
+  for s = self {
+    match s {
+      [b' ', .. rest] => continue rest
+      [.. rest] => break rest
     }
   }
-  true
 }
 
 ///|
-fn BytesView::trim_start(self : BytesView) -> BytesView {
-  loop self {
-    [' ', .. rest] => continue rest
-    [.. rest] => break rest
-  }
-}
-
-///|
+/// Remove trailing spaces.
 fn BytesView::trim_end(self : BytesView) -> BytesView {
-  loop self {
-    [.. rest, ' '] => continue rest
-    [.. rest] => break rest
+  for s = self {
+    match s {
+      [.. rest, b' '] => continue rest
+      [.. rest] => break rest
+    }
   }
 }
 
 ///|
+/// Remove leading and trailing spaces.
 fn BytesView::trim(self : BytesView) -> BytesView {
   self.trim_start().trim_end()
 }
 
 ///|
+/// Split on `from`, reverse the parts, and rejoin with `to`.
 fn reverse_string(
   line : BytesView,
-  from? : Byte = '\r',
-  to? : Byte = '\r',
+  from~ : Byte = b'\r',
+  to~ : Byte = b'\r',
 ) -> BytesView {
   let parts = []
   let mut start = 0
-  loop line[:] {
-    [] => {
-      parts.push(line[start:])
-      break
+  for v = line[:] {
+    match v {
+      [] => {
+        parts.push(line[start:])
+        break
+      }
+      [c, .. rest] as view if c == from => {
+        parts.push(line[start:view.start_offset()])
+        start = rest.start_offset()
+        continue rest
+      }
+      [_, .. rest] => continue rest
     }
-    [c, .. rest] as view if c == from => {
-      parts.push(line[:view.start_offset()])
-      start = rest.start_offset()
-      continue rest
-    }
-    [_, .. rest] => continue rest
   }
-  let buffer = @buffer.new()
+  let buffer = Buffer()
   for i = parts.length() - 1; i > 0; i = i - 1 {
     buffer.write_bytesview(parts[i])
     buffer.write_byte(to)
@@ -90,6 +91,7 @@ fn reverse_string(
 }
 
 ///|
+/// Add a line to history, returning the normalized form stored.
 fn HistoryManager::add_history(
   self : HistoryManager,
   line : BytesView,
@@ -97,7 +99,7 @@ fn HistoryManager::add_history(
   last_command_errored~ : Bool,
 ) -> BytesView {
   if line.length() == 0 {
-    return ""
+    return b""
   }
   if self.size == 0 {
     return line
@@ -110,7 +112,7 @@ fn HistoryManager::add_history(
   } else if last_command_errored {
     self.history.pop_back() |> ignore()
   }
-  let normalized_line = reverse_string(line, from='\n', to='\r')
+  let normalized_line = reverse_string(line, from=b'\n', to=b'\r')
   if self.history.length() == 0 || self.history.back() != Some(normalized_line) {
     // if self.remove_history_duplicates {
     //   for i, entry in self.history {
@@ -132,7 +134,13 @@ fn HistoryManager::add_history(
     self.history.back().unwrap()
   }
   if self.events is history {
-    guard history.try_put(self.history) else {
+    let success = history.try_put(self.history) catch {
+      _ =>
+        abort(
+          "@moonbitlang/maria/internal/readline.HistoryManager::add_history: Failed to put history into event queue (closed)",
+        )
+    }
+    guard success else {
       abort(
         "@moonbitlang/maria/internal/readline.HistoryManager::add_history: Failed to put history into event queue",
       )
@@ -142,6 +150,7 @@ fn HistoryManager::add_history(
 }
 
 ///|
+/// Move forward in history, skipping entries matching the search prefix.
 fn HistoryManager::navigate_to_next(
   self : HistoryManager,
   substring_search : BytesView,
@@ -162,6 +171,7 @@ fn HistoryManager::navigate_to_next(
 }
 
 ///|
+/// Move backward in history, skipping entries matching the search prefix.
 fn HistoryManager::navigate_to_previous(
   self : HistoryManager,
   substring_search : BytesView,

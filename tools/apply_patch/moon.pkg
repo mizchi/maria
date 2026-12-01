@@ -1,0 +1,10 @@
+import {
+  "moonbitlang/core/debug",
+}
+
+import {
+  "moonbitlang/maria/tool",
+  "moonbitlang/maria/internal/fsx",
+  "moonbitlang/x/path",
+  "moonbitlang/core/json",
+}

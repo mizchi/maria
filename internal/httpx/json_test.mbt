@@ -1,13 +1,15 @@
 ///|
+#derive(ToJson, @json.FromJson)
 struct TaskRequest {
   name : String
   description : String
-} derive(ToJson, @json.FromJson)
+}
 
 ///|
+#derive(ToJson)
 enum TaskResponse {
   Ok(TaskRequest)
-} derive(ToJson)
+}
 
 ///|
 async test "JsonRequestReader" (t : @test.Test) {
@@ -21,27 +23,27 @@ async test "JsonRequestReader" (t : @test.Test) {
       let res = TaskResponse::Ok(task)
       w.write(res)
     })
-    let server = @httpx.Server::new("[::1]", 0)
+    let server = @httpx.Server::new("127.0.0.1", 0)
     @async.with_task_group(group => {
       group.spawn_bg(
         () => server.serve(@httpx.cors(router.handler())),
         no_wait=true,
       )
-      let (r, b) = post_json("http://localhost:\{server.port()}/task", {
+      let (r, b) = @httpx.post_json("http://127.0.0.1:\{server.port()}/task", {
         "name": "Example Task",
         "description": "This is an example task.",
       })
-      @json.inspect(r.code, content=200)
-      @json.inspect(b.json(), content=[
+      json_inspect(r.code, content=200)
+      json_inspect(b.json(), content=[
         "Ok",
         { "name": "Example Task", "description": "This is an example task." },
       ])
       let (r, b) = @http.post(
-        "http://localhost:\{server.port()}/task",
+        "http://127.0.0.1:\{server.port()}/task",
         b"\xFF\xFF",
       )
-      @json.inspect(r.code, content=400)
-      @json.inspect(b.json(), content={
+      json_inspect(r.code, content=400)
+      json_inspect(b.json(), content={
         "error": {
           "code": 400,
           "message": "Invalid UTF-8 in request body",
@@ -49,22 +51,22 @@ async test "JsonRequestReader" (t : @test.Test) {
         },
       })
       let (r, b) = @http.post(
-        "http://localhost:\{server.port()}/task",
+        "http://127.0.0.1:\{server.port()}/task",
         b"{ invalid json }",
       )
-      @json.inspect(r.code, content=400)
-      @json.inspect(b.json(), content={
+      json_inspect(r.code, content=400)
+      json_inspect(b.json(), content={
         "error": {
           "code": 400,
           "message": "Invalid JSON in request body",
           "data": ["InvalidChar", { "line": 1, "column": 2 }, "i"],
         },
       })
-      let (r, b) = post_json("http://localhost:\{server.port()}/task", {
+      let (r, b) = @httpx.post_json("http://127.0.0.1:\{server.port()}/task", {
         "name": "Incomplete Task",
       })
-      @json.inspect(r.code, content=400)
-      @json.inspect(b.json(), content={
+      json_inspect(r.code, content=400)
+      json_inspect(b.json(), content={
         "error": {
           "code": 400,
           "message": "Invalid request body",

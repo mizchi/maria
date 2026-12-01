@@ -1,19 +1,20 @@
 ///|
 /// Tool function metadata returned from the API.
+#derive(Debug)
 pub struct ChatCompletionMessageToolCallFunction {
   arguments : String?
   name : String
-} derive(Show)
+}
 
 ///|
-impl ToJson for ChatCompletionMessageToolCallFunction with to_json(
+impl ToJson for ChatCompletionMessageToolCallFunction with fn to_json(
   self : ChatCompletionMessageToolCallFunction,
 ) -> Json {
   { "name": self.name, "arguments": self.arguments.unwrap_or("") }
 }
 
 ///|
-impl @json.FromJson for ChatCompletionMessageToolCallFunction with from_json(
+impl @json.FromJson for ChatCompletionMessageToolCallFunction with fn from_json(
   json : Json,
   json_path : @json.JsonPath,
 ) -> ChatCompletionMessageToolCallFunction {
@@ -31,5 +32,10 @@ impl @json.FromJson for ChatCompletionMessageToolCallFunction with from_json(
       )
     None => None
   }
-  ChatCompletionMessageToolCallFunction::{ arguments, name }
+  ChatCompletionMessageToolCallFunction::{ arguments, name, }
+}
+
+///|
+pub extend ChatCompletionMessageToolCallFunction with @moonbitlang/core/debug.Debug::{
+  to_repr,
 }

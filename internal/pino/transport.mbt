@@ -1,7 +1,10 @@
 ///|
+using @path {type Path}
+
+///|
 enum Transport {
   Console
-  File(path~ : String, mut file~ : @fs.File?)
+  File(path~ : String, mut file~ : @fs.File?, lock~ : @semaphore.Semaphore)
   Channel(@aqueue.Queue[Json])
   Sink
   Callback((Json) -> Unit)
@@ -10,7 +13,7 @@ enum Transport {
 ///|
 priv suberror InvalidTransport {
   InvalidTransport(StringView)
-} derive(Show)
+}
 
 ///|
 /// Parses a transport string and creates the corresponding Transport instance.
@@ -29,19 +32,21 @@ priv suberror InvalidTransport {
 /// - `InvalidTransport` if the scheme is unknown or the format is invalid
 ///
 /// # Example
-/// ```moonbit
+/// ```moonbit nocheck
 /// let _t1 = Transport::parse("console:")
 ///
 /// let _t2 = Transport::parse("file:/var/log/app.log")
 /// ```
 pub fn Transport::parse(transport : StringView) -> Transport raise {
-  let schema = StringBuilder::new()
-  let path : StringView = loop transport {
-    [] as path => break path
-    [':', .. rest] => break rest
-    [c, .. rest] => {
-      schema.write_char(c)
-      continue rest
+  let schema = StringBuilder()
+  let path : StringView = for t = transport {
+    match t {
+      [] as path => break path
+      [':', .. rest] => break rest
+      [c, .. rest] => {
+        schema.write_char(c)
+        continue rest
+      }
     }
   }
   match schema.to_string() {
@@ -59,13 +64,13 @@ pub fn Transport::parse(transport : StringView) -> Transport raise {
 ///|
 async fn mkdir(path : String) -> Unit {
   let dirs = []
-  for dir = path.view() {
-    let dir = dir.to_string()
+  for dir = path[:] {
+    let dir = dir.to_owned()
     if dir == "." || dir == "" || @fs.exists(dir) {
       break
     }
     dirs.push(dir)
-    continue @pathx.dirname(dir)
+    continue Path::dirname(dir).to_string()
   }
   for i in 0..<dirs.length() {
     let dir = dirs[dirs.length() - 1 - i]
@@ -80,16 +85,24 @@ async fn mkdir(path : String) -> Unit {
 async fn Transport::write(self : Transport, content : Json) -> Unit {
   match self {
     Console => println(content.stringify())
-    File(path~, file~) as transport => {
-      let file = match file {
+    File(path~, lock~, ..) as transport => {
+      lock.acquire()
+      defer lock.release()
+      let file = match transport.file {
         Some(file) => file
         None => {
-          let dir : String = [..@pathx.dirname(path)]
+          let dir : String = [..Path::dirname(path).to_string()]
           if !@fs.exists(dir) {
             mkdir(dir)
           }
           let file = if @fs.exists(path) {
-            @fs.open(path, mode=WriteOnly, append=true, create=0o644)
+            @fs.open(
+              path,
+              mode=WriteOnly,
+              append=true,
+              create_mode=OpenOrCreate,
+              permission=0o644,
+            )
           } else {
             @fs.create(path, permission=0o644)
           }
@@ -97,10 +110,10 @@ async fn Transport::write(self : Transport, content : Json) -> Unit {
           file
         }
       }
-      let content = content.to_json().stringify()
-      let buffer = @buffer.new()
-      buffer.write_bytes(@encoding/utf8.encode(content))
-      buffer.write_byte('\n')
+      let content = content.stringify()
+      let buffer = Buffer()
+      buffer.write_bytesview(@encoding/utf8.encode(content)[:])
+      buffer.write_byte(b'\n')
       file.write(buffer.to_bytes())
     }
     Channel(channel) => channel.put(content)
@@ -147,7 +160,7 @@ pub fn Transport::console() -> Transport {
 /// # Returns
 /// A Transport configured for file output
 pub fn Transport::file(path : StringView) -> Transport {
-  Transport::File(path=path.to_string(), file=None)
+  Transport::File(path=path.to_owned(), file=None, lock=@semaphore.Semaphore(1))
 }
 
 ///|

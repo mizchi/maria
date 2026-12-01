@@ -1,0 +1,23 @@
+import {
+  "moonbitlang/async/fs",
+  "moonbitlang/x/path",
+  "moonbitlang/maria/internal/os",
+  "moonbitlang/maria/internal/spawn",
+  "moonbitlang/async",
+  "moonbitlang/async/os_error",
+  "moonbitlang/maria/internal/errno",
+  "moonbitlang/async/aqueue",
+  "moonbitlang/core/encoding/utf8" @encoding/utf8,
+}
+
+import {
+  "moonbitlang/core/debug",
+}
+
+import {
+  "moonbitlang/async/semaphore",
+}
+
+import {
+  "moonbitlang/core/json",
+} for "wbtest"

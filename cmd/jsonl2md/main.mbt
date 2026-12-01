@@ -1,4 +1,7 @@
 ///|
+using @path {type Path}
+
+///|
 async fn main {
   let args = @os.args()
   @backtrace.initialize()
@@ -9,24 +12,26 @@ async fn main {
   let mut input_path = None
   let mut output_path = None
   let mut recover_diagnostics = false
-  loop args {
-    ["--output" | "-o", path, .. args] => {
-      output_path = Some(path)
-      continue args
+  for args = args {
+    match args {
+      ["--output" | "-o", path, .. args] => {
+        output_path = Some(path)
+        continue args
+      }
+      ["--recover-diagnostics", .. args] => {
+        recover_diagnostics = true
+        continue args
+      }
+      [['-', ..] as option, ..] => {
+        println("Error: Unknown argument: \{option}")
+        return
+      }
+      [log_file, .. args] => {
+        input_path = Some(log_file)
+        continue args
+      }
+      [] => break
     }
-    ["--recover-diagnostics", .. args] => {
-      recover_diagnostics = true
-      continue args
-    }
-    [['-', ..] as option, ..] => {
-      println("Error: Unknown argument: \{option}")
-      return
-    }
-    [log_file, .. args] => {
-      input_path = Some(log_file)
-      continue args
-    }
-    [] => ()
   }
   guard input_path is Some(input_path) else {
     println("Error: <log-file> is required")
@@ -51,7 +56,7 @@ async fn main {
     }
     formatter.format_log_entry(json)
   }
-  @fsx.make_directory(@pathx.dirname(output_path))
+  @fsx.make_directory(Path::dirname(output_path).to_string())
   @fsx.write_to_file(output_path, formatter.to_string())
   for tool_formatter in formatter.tools.values().collect() {
     @fsx.write_to_file(tool_formatter.path, tool_formatter.to_string())

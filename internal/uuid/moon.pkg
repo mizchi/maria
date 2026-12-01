@@ -1,0 +1,9 @@
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "moonbitlang/core/random",
+}
+
+import {
+  "moonbitlang/maria/internal/rand",
+} for "test"

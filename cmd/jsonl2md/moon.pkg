@@ -1,0 +1,28 @@
+import {
+  "moonbitlang/maria/internal/os",
+  "moonbitlang/maria/internal/backtrace",
+  "moonbitlang/maria/internal/fsx",
+  "moonbitlang/maria/internal/pathx",
+  "moonbitlang/x/path",
+  "moonbitlang/maria/internal/git",
+  "moonbitlang/x/time",
+  "moonbitlang/regexp",
+  "moonbitlang/maria/event",
+  "moonbitlang/maria/ai",
+  "moonbitlang/maria/clock",
+  "moonbitlang/core/cmp",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+}
+
+import {
+  "moonbitlang/async",
+  "moonbitlang/maria/internal/mock",
+  "moonbitlang/maria/internal/pino",
+} for "wbtest"
+
+pkgtype(kind: "executable")
+
+import {
+  "moonbitlang/core/test",
+} for "wbtest"

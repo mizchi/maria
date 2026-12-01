@@ -1,274 +1,226 @@
 ///|
-const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-
-///|
-fn deepseek_model(api_key : String) -> @model.Model {
+async fn with_mock_server(
+  group : @async.TaskGroup[Unit],
+  handler : @httpx.Handler,
+) -> @model.Model {
+  let server = @httpx.Server::new("127.0.0.1", 0)
+  group.spawn_bg(() => server.serve(handler), no_wait=true)
   @model.new(
-    api_key~,
-    base_url=OPENROUTER_BASE_URL,
-    name="deepseek/deepseek-v3.2-exp",
+    api_key="test-key",
+    base_url="http://127.0.0.1:\{server.port()}",
+    name="mock-model",
     safe_zone_tokens=100000,
   )
 }
 
 ///|
-fn claude_haiku_model(api_key : String) -> @model.Model {
-  @model.new(
-    api_key~,
-    base_url="https://openrouter.ai/api/v1",
-    name="anthropic/claude-haiku-4.5",
-    safe_zone_tokens=200000,
-  )
-}
-
-///|
-fn claude_sonnet_model(api_key : String) -> @model.Model {
-  @model.new(
-    api_key~,
-    base_url="https://openrouter.ai/api/v1",
-    name="anthropic/claude-sonnet-4.5",
-    safe_zone_tokens=200000,
-  )
-}
-
-///|
-/// Test basic text completion
-async test "text" (t : @test.Test) {
-  @mock.run(t, _ => {
-    guard @os.getenv("OPENAI_API_KEY") is Some(api_key) else {
-      fail("OPENAI_API_KEY not set")
-    }
-    let model = deepseek_model(api_key)
-    let response = text(model~, prompt="Say 'Hello, World!' and nothing else.")
-    inspect(response.contains("Hello"), content="true")
-  })
-}
-
-///|
-/// Test JSON response parsing
-async test "json" (t : @test.Test) {
-  @mock.run(t, _ => {
-    guard @os.getenv("OPENAI_API_KEY") is Some(api_key) else {
-      fail("OPENAI_API_KEY not set")
-    }
-    let model = deepseek_model(api_key)
-    let response = json(
-      model~,
-      prompt="Return a JSON object with a 'message' field containing 'Hello, World!'. Wrap it in ```json```.",
-    )
-    guard response is { "message": String(message), .. } &&
-      message.contains("Hello") else {
-      fail("Expected JSON object")
-    }
-  })
-}
-
-///|
-/// Test basic chat completion
 async test "chat" (t : @test.Test) {
-  @mock.run(t, _ => {
-    guard @os.getenv("OPENAI_API_KEY") is Some(api_key) else {
-      fail("OPENAI_API_KEY not set")
-    }
-    let model = deepseek_model(api_key)
-    let completion = chat(
+  @mock.run(t, mock => {
+    let model = with_mock_server(mock.group, (_, w) => {
+      let body =
+        #|{"id":"chatcmpl-mock","object":"chat.completion","created":1700000000,"model":"mock-model","choices":[{"index":0,"message":{"role":"assistant","content":"Hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}
+      w.write_header(200)
+      w.write(body)
+      w.close()
+    })
+    let completion = @openai.chat(
       model~,
-      chat_completion(
+      @openai.chat_completion(
         model=model.model_name,
         messages=[
-          system_message(content="You are a helpful assistant."),
-          user_message(content="Say 'Hello' and nothing else."),
+          @openai.system_message(content="You are a helpful assistant."),
+          @openai.user_message(content="Say hello."),
         ],
         max_tokens=50,
         temperature=0.7,
       ),
     )
-    guard completion.choices
-      is [{ message: { content: Some(content), .. }, .. }, ..] &&
-      content.contains("Hello") else {
-      fail("Expected choices with message content")
+    guard completion.choices[0].message.content is Some(content) else {
+      fail("Expected message content")
     }
+    json_inspect(content.contains("Hello"), content=true)
   })
 }
 
 ///|
-/// Test chat completion with usage tracking
 async test "chat_with_usage" (t : @test.Test) {
-  @mock.run(t, _ => {
-    guard @os.getenv("OPENAI_API_KEY") is Some(api_key) else {
-      fail("OPENAI_API_KEY not set")
-    }
-    let model = deepseek_model(api_key)
-    let completion = chat(
+  @mock.run(t, mock => {
+    let model = with_mock_server(mock.group, (_, w) => {
+      let body =
+        #|{"id":"chatcmpl-mock","object":"chat.completion","created":1700000000,"model":"mock-model","choices":[{"index":0,"message":{"role":"assistant","content":"Hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}
+      w.write_header(200)
+      w.write(body)
+      w.close()
+    })
+    let completion = @openai.chat(
       model~,
-      chat_completion(
+      @openai.chat_completion(
         model=model.model_name,
         messages=[
-          system_message(content="You are a helpful assistant."),
-          user_message(content="Say 'Hello' and nothing else."),
+          @openai.system_message(content="You are a helpful assistant."),
+          @openai.user_message(content="Say hello."),
         ],
+        usage=@openai.usage(include_=true),
         max_tokens=50,
         temperature=0.7,
-        usage=usage(include_=true),
       ),
     )
-    guard completion.usage is Some(usage) else { fail("Expected usage data") }
-    assert_true(usage.total_tokens > 0)
-    assert_true(usage.prompt_tokens > 0)
-    assert_true(usage.completion_tokens > 0)
+    guard completion.usage is Some(u) else { fail("Expected usage info") }
+    json_inspect(u.prompt_tokens > 0, content=true)
+    json_inspect(u.completion_tokens > 0, content=true)
+    json_inspect(u.total_tokens > 0, content=true)
   })
 }
 
 ///|
-/// Test tool definition
-test "tool_definition" {
-  let tool_def = tool(
-    name="get_weather",
-    description="Get the current weather in a location",
-    parameters={
-      "type": "object",
-      "properties": { "location": { "type": "string" } },
-      "required": ["location"],
-    },
-  )
-  let json = tool_def.to_json()
-  guard json is { "type": "function", "function": _, .. } else {
-    fail("Expected JSON object")
-  }
+async test "text" (t : @test.Test) {
+  @mock.run(t, mock => {
+    let model = with_mock_server(mock.group, (_, w) => {
+      let body =
+        #|{"id":"chatcmpl-mock","object":"chat.completion","created":1700000000,"model":"mock-model","choices":[{"index":0,"message":{"role":"assistant","content":"Hello, World!"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}
+      w.write_header(200)
+      w.write(body)
+      w.close()
+    })
+    let result = @openai.text(model~, prompt="Say hello.")
+    json_inspect(result.contains("Hello"), content=true)
+  })
 }
 
 ///|
-/// Test response format helpers
-test "response_format" {
-  let text_format = ResponseFormat::Text
-  let json = text_format.to_json()
-  guard json is Object(obj) else { fail("Expected JSON object") }
-  guard obj.get("type") is Some(String("text")) else {
-    fail("Expected type 'text'")
-  }
-  let json_schema_format = json_schema(name="test_schema", schema={
-    "type": "object",
-    "properties": { "message": { "type": "string" } },
+async test "json" (t : @test.Test) {
+  @mock.run(t, mock => {
+    let model = with_mock_server(mock.group, (_, w) => {
+      let body =
+        #|{"id":"chatcmpl-mock","object":"chat.completion","created":1700000000,"model":"mock-model","choices":[{"index":0,"message":{"role":"assistant","content":"```json\n{\"message\": \"Hello, World!\"}\n```"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}
+      w.write_header(200)
+      w.write(body)
+      w.close()
+    })
+    let result = @openai.json(
+      model~,
+      prompt="Return a JSON object with a message field.",
+    )
+    guard result is { "message": String(msg), .. } else {
+      fail("Expected JSON with message field")
+    }
+    json_inspect(msg.contains("Hello"), content=true)
   })
-  let json = json_schema_format.to_json()
-  guard json is { "type": "json_schema", .. } else {
-    fail("Expected JSON object")
-  }
 }
 
 ///|
 async test "streaming" (t : @test.Test) {
-  // Sometimes this test fails on CI, but unable to reproduce locally.
-  //
-  // OpenRouter might choose to route to different providers depending on load
-  // and geo-location, and the CI environment might have different network
-  // conditions compared to local runs, and OpenRouter might decide to route to
-  // a different provider in CI causing the test to fail intermittently.
-  //
-  // Increase the retry count to 3 to reduce flakiness.
-  @mock.run(t, retry=3, mock => {
-    let api_key = mock.getenv("OPENAI_API_KEY")
-    let model = deepseek_model(api_key)
-    let chat_completion = chat(
+  @mock.run(t, mock => {
+    let model = with_mock_server(mock.group, (_, w) => {
+      w.header().set("Content-Type", "text/event-stream")
+      w.write_header(200)
+      w.write(
+        "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1000,\"model\":\"mock-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Hello\"},\"finish_reason\":null}]}\n\n",
+      )
+      w.flush()
+      w.write(
+        "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1000,\"model\":\"mock-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\", World!\"},\"finish_reason\":null}]}\n\n",
+      )
+      w.flush()
+      w.write(
+        "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1000,\"model\":\"mock-model\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+      )
+      w.flush()
+      w.write("data: [DONE]\n\n")
+      w.flush()
+      w.close()
+    })
+    let chat_completion = @openai.chat(
       model~,
-      chat_completion(
+      @openai.chat_completion(
         model=model.model_name,
-        messages=[
-          system_message(content="You are a helpful assistant."),
-          user_message(content="Stream a response saying 'Hello, World!'"),
-        ],
-        max_tokens=50,
-        temperature=0.7,
+        messages=[@openai.user_message(content="Say hello")],
         stream=true,
       ),
     )
-    @json.inspect(
-      chat_completion.choices[0].message.content
-      .unwrap()
-      .contains("Hello, World!"),
-      content=true,
-    )
+    guard chat_completion.choices[0].message.content is Some(content) else {
+      fail("Expected message content")
+    }
+    json_inspect(content.contains("Hello, World!"), content=true)
   })
 }
 
 ///|
 async test "streaming_tool_call" (t : @test.Test) {
   @mock.run(t, mock => {
-    let api_key = mock.getenv("OPENAI_API_KEY")
-    let model = claude_haiku_model(api_key)
-    let chat_completion = chat(
+    let model = with_mock_server(mock.group, (_, w) => {
+      w.header().set("Content-Type", "text/event-stream")
+      w.write_header(200)
+      w.write(
+        "data: {\"id\":\"chatcmpl-2\",\"object\":\"chat.completion.chunk\",\"created\":1000,\"model\":\"mock-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"index\":0,\"id\":\"call_001\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"\"}}]},\"finish_reason\":null}]}\n\n",
+      )
+      w.flush()
+      w.write(
+        "data: {\"id\":\"chatcmpl-2\",\"object\":\"chat.completion.chunk\",\"created\":1000,\"model\":\"mock-model\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"location\\\": \\\"San Francisco\\\"}\"}}]},\"finish_reason\":null}]}\n\n",
+      )
+      w.flush()
+      w.write(
+        "data: {\"id\":\"chatcmpl-2\",\"object\":\"chat.completion.chunk\",\"created\":1000,\"model\":\"mock-model\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
+      )
+      w.flush()
+      w.write("data: [DONE]\n\n")
+      w.flush()
+      w.close()
+    })
+    let chat_completion = @openai.chat(
       model~,
-      chat_completion(
+      @openai.chat_completion(
         model=model.model_name,
-        messages=[
-          system_message(content="You are a helpful assistant."),
-          user_message(
-            content="Call the tool 'get_weather' with location 'San Francisco'.",
-          ),
-        ],
-        tools=[
-          tool(
-            name="get_weather",
-            description="Get the current weather in a location",
-            parameters={
-              "type": "object",
-              "properties": { "location": { "type": "string" } },
-              "required": ["location"],
-            },
-          ),
-        ],
-        max_tokens=100,
-        temperature=0.7,
+        messages=[@openai.user_message(content="What is the weather?")],
         stream=true,
       ),
     )
-    @json.inspect(
-      chat_completion.choices[0].message.tool_calls[0].function.name,
-      content="get_weather",
-    )
-    @json.inspect(
-      @json.parse(
-        chat_completion.choices[0].message.tool_calls[0].function.arguments.unwrap(),
-      ),
-      content={ "location": "San Francisco" },
-    )
+    let tool_calls = chat_completion.choices[0].message.tool_calls
+    json_inspect(tool_calls[0].function.name, content="get_weather")
+    guard tool_calls[0].function.arguments is Some(arguments) else {
+      fail("Expected arguments")
+    }
+    json_inspect(@json.parse(arguments), content={ "location": "San Francisco" })
   })
 }
 
 ///|
 async test "streaming_parallel_tool_call" (t : @test.Test) {
   @mock.run(t, mock => {
-    let api_key = mock.getenv("OPENAI_API_KEY")
-    let model = claude_sonnet_model(api_key)
-    let chat_completion = chat(
+    let model = with_mock_server(mock.group, (_, w) => {
+      w.header().set("Content-Type", "text/event-stream")
+      w.write_header(200)
+      w.write(
+        "data: {\"id\":\"chatcmpl-3\",\"object\":\"chat.completion.chunk\",\"created\":1000,\"model\":\"mock-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"index\":0,\"id\":\"call_001\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"\"}},{\"index\":1,\"id\":\"call_002\",\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"\"}}]},\"finish_reason\":null}]}\n\n",
+      )
+      w.flush()
+      w.write(
+        "data: {\"id\":\"chatcmpl-3\",\"object\":\"chat.completion.chunk\",\"created\":1000,\"model\":\"mock-model\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"location\\\": \\\"San Francisco\\\"}\"}}]},\"finish_reason\":null}]}\n\n",
+      )
+      w.flush()
+      w.write(
+        "data: {\"id\":\"chatcmpl-3\",\"object\":\"chat.completion.chunk\",\"created\":1000,\"model\":\"mock-model\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\"{\\\"location\\\": \\\"Boston\\\"}\"}}]},\"finish_reason\":null}]}\n\n",
+      )
+      w.flush()
+      w.write(
+        "data: {\"id\":\"chatcmpl-3\",\"object\":\"chat.completion.chunk\",\"created\":1000,\"model\":\"mock-model\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
+      )
+      w.flush()
+      w.write("data: [DONE]\n\n")
+      w.flush()
+      w.close()
+    })
+    let chat_completion = @openai.chat(
       model~,
-      chat_completion(
+      @openai.chat_completion(
         model=model.model_name,
-        messages=[
-          system_message(content="You are a helpful assistant."),
-          user_message(
-            content="Call the tool 'get_weather' twice in parallel with location 'San Francisco' and 'Boston' respectively.",
-          ),
-        ],
-        tools=[
-          tool(
-            name="get_weather",
-            description="Get the current weather in a location",
-            parameters={
-              "type": "object",
-              "properties": { "location": { "type": "string" } },
-              "required": ["location"],
-            },
-          ),
-        ],
-        max_tokens=100,
-        temperature=0.7,
+        messages=[@openai.user_message(content="What is the weather?")],
         stream=true,
       ),
     )
-    let tool_calls : Array[ChatCompletionMessageToolCall] = chat_completion.choices[0].message.tool_calls
+    let tool_calls : Array[@openai.ChatCompletionMessageToolCall] = chat_completion.choices[0].message.tool_calls
     let tool_calls = tool_calls.map(tc => {
-      guard tc.to_json() is Object(tc_object)
+      guard! tc.to_json() is Object(tc_object)
       tc_object.remove("id")
       if tc.function.arguments is Some(arguments) {
         let function = tc_object["function"]
@@ -277,10 +229,10 @@ async test "streaming_parallel_tool_call" (t : @test.Test) {
         }
         function_object["arguments"] = @json.parse(arguments)
       }
-      tc_object.to_json()
+      ToJson::to_json(tc_object)
     })
     tool_calls.sort_by((a, b) => a.stringify().compare(b.stringify()))
-    @json.inspect(tool_calls, content=[
+    json_inspect(tool_calls, content=[
       {
         "function": {
           "name": "get_weather",
@@ -300,6 +252,72 @@ async test "streaming_parallel_tool_call" (t : @test.Test) {
 }
 
 ///|
+async test "reasoning_effort_high" (t : @test.Test) {
+  @mock.run(t, mock => {
+    let model = with_mock_server(mock.group, (_, w) => {
+      let body =
+        #|{"id":"chatcmpl-mock","object":"chat.completion","created":1700000000,"model":"mock-model","choices":[{"index":0,"message":{"role":"assistant","content":"Hello"},"finish_reason":"stop"}]}
+      w.write_header(200)
+      w.write(body)
+      w.close()
+    })
+    let completion = @openai.chat(
+      model~,
+      @openai.chat_completion(
+        model=model.model_name,
+        messages=[
+          @openai.system_message(content="You are a helpful assistant."),
+          @openai.user_message(content="Say 'Hello' and nothing else."),
+        ],
+        max_tokens=50,
+        reasoning_effort=High,
+      ),
+    )
+    guard completion.choices[0].message.content is Some(content) else {
+      fail("Expected message content")
+    }
+    json_inspect(content.contains("Hello"), content=true)
+  })
+}
+
+///|
+/// Test tool definition
+test "tool_definition" {
+  let tool_def = @openai.tool(
+    name="get_weather",
+    description="Get the current weather in a location",
+    parameters={
+      "type": "object",
+      "properties": { "location": { "type": "string" } },
+      "required": ["location"],
+    },
+  )
+  let json = tool_def.to_json()
+  guard json is { "type": "function", "function": _, .. } else {
+    fail("Expected JSON object")
+  }
+}
+
+///|
+/// Test response format helpers
+test "response_format" {
+  let text_format = @openai.ResponseFormat::Text
+  let json = text_format.to_json()
+  guard json is Object(obj) else { fail("Expected JSON object") }
+  guard obj.get("type") is Some(String("text")) else {
+    fail("Expected type 'text'")
+  }
+  let json_schema_format = @openai.json_schema(name="test_schema", schema={
+    "type": "object",
+    "properties": { "message": { "type": "string" } },
+  })
+  let json = json_schema_format.to_json()
+  guard json is { "type": "json_schema", .. } else {
+    fail("Expected JSON object")
+  }
+}
+
+///|
 #skip
 async test "deepseek" {
   guard @os.getenv("DEEPSEEK_API_KEY") is Some(api_key) else {
@@ -311,13 +329,13 @@ async test "deepseek" {
     name="deepseek-chat",
     safe_zone_tokens=128_000,
   )
-  let completion = chat(
+  let completion = @openai.chat(
     model~,
-    chat_completion(
+    @openai.chat_completion(
       model=model.model_name,
       messages=[
-        system_message(content="You are a helpful assistant."),
-        user_message(content="Say 'Hello' and nothing else."),
+        @openai.system_message(content="You are a helpful assistant."),
+        @openai.user_message(content="Say 'Hello' and nothing else."),
       ],
       max_tokens=50,
       temperature=0.7,
@@ -326,7 +344,7 @@ async test "deepseek" {
   guard completion.choices[0].message.content is Some(content) else {
     fail("Expected message content")
   }
-  @json.inspect(content.contains("Hello"), content=true)
+  json_inspect(content.contains("Hello"), content=true)
 }
 
 ///|
@@ -357,7 +375,7 @@ async test "kimi-k2" {
   guard completion.choices[0].message.content is Some(content) else {
     fail("Expected message content")
   }
-  @json.inspect(content.contains("Hello"), content=true)
+  json_inspect(content.contains("Hello"), content=true)
 }
 
 ///|
@@ -372,13 +390,13 @@ async test "dashscope" {
     name="qwen3-coder-plus",
     safe_zone_tokens=997_952,
   )
-  let completion = chat(
+  let completion = @openai.chat(
     model~,
-    chat_completion(
+    @openai.chat_completion(
       model=model.model_name,
       messages=[
-        system_message(content="You are a helpful assistant."),
-        user_message(content="Say 'Hello' and nothing else."),
+        @openai.system_message(content="You are a helpful assistant."),
+        @openai.user_message(content="Say 'Hello' and nothing else."),
       ],
       max_tokens=50,
       temperature=0.7,
@@ -387,5 +405,5 @@ async test "dashscope" {
   guard completion.choices[0].message.content is Some(content) else {
     fail("Expected message content")
   }
-  @json.inspect(content.contains("Hello"), content=true)
+  json_inspect(content.contains("Hello"), content=true)
 }

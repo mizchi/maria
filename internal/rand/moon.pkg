@@ -1,0 +1,8 @@
+import {
+  "moonbitlang/maria/internal/errno",
+  "moonbitlang/core/random",
+}
+
+options(
+  "native-stub": [ "rand.c" ],
+)

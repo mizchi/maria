@@ -1,4 +1,7 @@
 ///|
+using @path {type Path}
+
+///|
 let schema : @tool.JsonSchema = {
   "type": "object",
   "properties": {
@@ -20,15 +23,16 @@ let schema : @tool.JsonSchema = {
 }
 
 ///|
+#derive(ToJson, FromJson)
 priv struct Params {
   content : String // required
   path : String // required
   separator : String?
-} derive(ToJson, FromJson)
+}
 
 ///|
 fn params(content~ : String, path~ : String, separator? : String) -> Params {
-  Params::{ content, path, separator }
+  Params::{ content, path, separator, }
 }
 
 ///|
@@ -37,12 +41,12 @@ pub fn json_input(
   path~ : String,
   separator? : String,
 ) -> Json {
-  params(content~, path~, separator?).to_json()
+  ToJson::to_json(params(content~, path~, separator?))
 }
 
 ///|
 test {
-  @json.inspect(
+  json_inspect(
     params(content="Hello, World!", path="example.txt", separator="\n"),
     content={
       "content": "Hello, World!",
@@ -53,17 +57,23 @@ test {
 }
 
 ///|
+#derive(FromJson, ToJson)
 struct Result {
   path : String
-} derive(FromJson, ToJson)
+}
 
 ///|
-pub impl Show for Result with output(self : Result, logger : &Logger) -> Unit {
+pub impl Show for Result with fn output(self : Result, logger : &Logger) -> Unit {
   logger.write_string("Content written to file at path: \{self.path}")
 }
 
 ///|
-pub fn new(cwd : String) -> @tool.Tool[Result] {
+impl @tool.ToolOutput for Result with fn to_message(self) {
+  @ai.tool_message(content=self.to_string(), tool_call_id="")
+}
+
+///|
+pub fn new(cwd : String) -> @tool.Tool {
   @tool.new(
     description=(
       $|Write content to a file at the specified path. 
@@ -81,21 +91,21 @@ pub fn new(cwd : String) -> @tool.Tool[Result] {
     name="write_to_file",
     schema~,
     args => {
-      let { path, separator, content } : Params = @json.from_json(args) catch {
-        error => return @tool.error("Invalid arguments: \{error}")
+      let { path, separator, content, } : Params = @json.from_json(args) catch {
+        error => return @tool.failed("Invalid arguments: \{error}")
       }
-      let path = if @pathx.is_absolute(path) {
+      let path = if Path::is_absolute(path) {
         path
       } else {
-        @pathx.join(cwd, path)
+        Path::join(cwd, path).to_string()
       }
       let separator = separator.unwrap_or("\n")
       let content_to_append = if (@fsx.exists(path) catch {
           error =>
-            return @tool.error("Failed to check if file exists: \{error}")
+            return @tool.failed("Failed to check if file exists: \{error}")
         }) {
         let existing_content = @fsx.read_file(path) catch {
-          error => return @tool.error("Failed to read existing file: \{error}")
+          error => return @tool.failed("Failed to read existing file: \{error}")
         }
         if existing_content.is_empty() {
           content
@@ -107,13 +117,22 @@ pub fn new(cwd : String) -> @tool.Tool[Result] {
       }
       let _ = @fsx.write_to_file(path, content_to_append) catch {
         @os_error.OSError(_, ..) as error if error.is_EACCES() =>
-          return @tool.error(
+          return @tool.failed(
             "Permission denied: Cannot write to file \{path}. The file does not have write permissions.",
           )
-        error => return @tool.error("Failed to write to file: \{error}")
+        error => return @tool.failed("Failed to write to file: \{error}")
       }
       let result = Result::{ path, }
-      @tool.ok(result)
+      @tool.success(result)
     },
   )
 }
+
+///|
+pub extend Result with @moonbitlang/core/json.FromJson::{from_json}
+
+///|
+pub extend Result with ToJson::{to_json}
+
+///|
+pub extend Result with Show::{to_string, output}

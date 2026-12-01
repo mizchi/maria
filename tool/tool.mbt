@@ -1,9 +1,10 @@
 ///|
+#derive(ToJson, Eq, Debug)
 pub struct ToolDesc {
   description : String
   name : String
   schema : JsonSchema
-} derive(ToJson, Eq, Show)
+}
 
 ///|
 pub fn ToolDesc::to_openai(
@@ -22,59 +23,78 @@ pub fn tool_desc(
   name~ : String,
   schema~ : JsonSchema,
 ) -> ToolDesc {
-  ToolDesc::{ description, name, schema }
+  ToolDesc::{ description, name, schema, }
 }
 
 ///|
-pub struct Tool[Output] {
+pub(open) trait ToolOutput {
+  fn to_message(Self) -> @ai.Message
+}
+
+///|
+pub impl ToolOutput for String with fn to_message(self) {
+  @ai.tool_message(content=self, tool_call_id="")
+}
+
+///|
+pub impl ToolOutput for Json with fn to_message(self) {
+  @ai.tool_message(content=self.stringify(), tool_call_id="")
+}
+
+///|
+pub struct Tool {
   desc : ToolDesc
-  priv f : ToolFn[Output]
+  priv f : ToolFn
 }
 
 ///|
-pub(all) struct ToolFn[Output](async (Json) -> ToolResult[Output] noraise)
+pub(all) struct ToolFn(async (Json) -> ToolResult noraise)
 
 ///|
-pub enum ToolResult[Output] {
-  Ok(Output)
-  Error(Error, String)
-} derive(ToJson)
+pub enum ToolResult {
+  Success(&ToolOutput)
+  Failed(Error)
+}
 
 ///|
 #as_free_fn
-pub fn[Output] ToolResult::ok(output : Output) -> ToolResult[Output] {
-  Ok(output)
+pub fn ToolResult::success(output : &ToolOutput) -> ToolResult {
+  Success(output)
 }
 
 ///|
-pub impl[Output : Show] Show for ToolResult[Output] with output(
-  self : ToolResult[Output],
-  logger : &Logger,
-) -> Unit {
+pub impl ToJson for ToolResult with fn to_json(self) {
   match self {
-    Ok(output) => logger.write_string(output.to_string())
-    Error(ToolFailure(_), message) => logger.write_string(message)
-    Error(error, message) =>
-      logger.write_string("\{message}\n\{error.to_json().stringify(indent=2)}")
+    Success(output) =>
+      ["Success", ToJson::to_json(output.to_message().content())]
+    Failed(ToolFailure(message)) => ["Failed", ["ToolFailure", message]]
+    Failed(error) => ["Failed", ToJson::to_json(error)]
+  }
+}
+
+///|
+pub impl Show for ToolResult with fn output(self : ToolResult, logger : &Logger) -> Unit {
+  match self {
+    Success(output) => logger.write_string(output.to_message().content())
+    Failed(ToolFailure(message)) => logger.write_string(message)
+    Failed(error) =>
+      logger.write_string(ToJson::to_json(error).stringify(indent=2))
   }
 }
 
 ///|
 priv suberror ToolFailure {
   ToolFailure(String)
-} derive(ToJson)
-
-///|
-#as_free_fn
-pub fn[Output] ToolResult::error(
-  output : String,
-  error? : Error = ToolFailure(output),
-) -> ToolResult[Output] {
-  Error(error, output)
 }
 
 ///|
-/// 
+#as_free_fn
+pub fn ToolResult::failed(message : String) -> ToolResult {
+  Failed(ToolFailure(message))
+}
+
+///|
+///
 /// - `description`: Tool description that can be read by the LLM.
 /// - `name`: Tool name used by the LLM to call the tool.
 /// - `schema`: JSON schema to validate LLM-generated output and provide type information to the LLM.
@@ -82,27 +102,23 @@ pub fn[Output] ToolResult::error(
 /// - `f`: Function whose `input` must conform to the `schema` defined above.
 ///
 #as_free_fn
-pub fn[Output] Tool::new(
+pub fn Tool::new(
   description~ : String,
   name~ : String,
   schema~ : JsonSchema,
-  f : ToolFn[Output],
-) -> Tool[Output] {
-  Tool::{ desc: { description, name, schema }, f }
+  f : ToolFn,
+) -> Tool {
+  Tool::{ desc: { description, name, schema, }, f, }
 }
 
 ///|
-// TODO(upstream): `as_free_fn` completion not need parens 
 #as_free_fn
-pub async fn[Output] Tool::call(
-  tool : Tool[Output],
-  args : Json,
-) -> ToolResult[Output] noraise {
+pub async fn Tool::call(tool : Tool, args : Json) -> ToolResult noraise {
   (tool.f)(args)
 }
 
 ///|
-struct AgentTool(Tool[(Json, String)])
+struct AgentTool(Tool)
 
 ///|
 pub fn AgentTool::desc(self : AgentTool) -> ToolDesc {
@@ -113,20 +129,26 @@ pub fn AgentTool::desc(self : AgentTool) -> ToolDesc {
 pub async fn AgentTool::call(
   self : AgentTool,
   args : Json,
-) -> ToolResult[(Json, String)] noraise {
+) -> ToolResult noraise {
   self.0.call(args)
 }
 
 ///|
-/// Convert a Tool[Output] to Tool[Json] by converting outputs to Json
-pub fn[Output : ToJson + Show] Tool::to_agent_tool(
-  self : Tool[Output],
-) -> AgentTool {
-  Tool::{
-    desc: self.desc,
-    f: args => match self.call(args) {
-      Ok(output) => Ok((output.to_json(), output.to_string()))
-      Error(error, output) => Error(error, output)
-    },
-  }
+pub fn Tool::to_agent_tool(self : Tool) -> AgentTool {
+  AgentTool(self)
 }
+
+///|
+pub extend ToolDesc with ToJson::{to_json}
+
+///|
+pub extend ToolDesc with Eq::{not_equal, equal}
+
+///|
+pub extend ToolDesc with @moonbitlang/core/debug.Debug::{to_repr}
+
+///|
+pub extend ToolResult with ToJson::{to_json}
+
+///|
+pub extend ToolResult with Show::{to_string, output}

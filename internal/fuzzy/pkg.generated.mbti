@@ -1,21 +1,25 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "moonbitlang/maria/internal/fuzzy"
 
+import {
+  "moonbitlang/core/json",
+}
+
 // Values
 pub fn find_match(String, String) -> MatchResult?
 
 // Errors
 
 // Types and methods
+#derive(@json.ToJson)
 pub struct MatchResult {
-  position : Int
-  length : Int
-  start_line : Int
-  end_line : Int
+  position : Int32
+  length : Int32
+  start_line : Int32
+  end_line : Int32
 }
-pub impl ToJson for MatchResult
+pub fn MatchResult::to_json(Self) -> @json.Json
 
 // Type aliases
 
 // Traits
-

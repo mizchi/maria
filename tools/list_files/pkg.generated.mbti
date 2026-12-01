@@ -1,24 +1,26 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "moonbitlang/maria/tools/list_files"
 
-import(
-  "moonbitlang/core/json"
-  "moonbitlang/maria/file"
-  "moonbitlang/maria/tool"
-)
+import {
+  "moonbitlang/core/json",
+  "moonbitlang/maria/file",
+  "moonbitlang/maria/tool",
+}
 
 // Values
-pub fn new(@file.Manager) -> @tool.Tool[ListFilesResult]
+pub fn new(@file.Manager) -> @tool.Tool
 
 // Errors
 
 // Types and methods
+#derive(@json.FromJson, @json.ToJson)
 type ListFilesResult
+pub fn ListFilesResult::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ListFilesResult::output(Self, &Logger) -> Unit
+pub fn ListFilesResult::to_json(Self) -> @json.Json
+pub fn ListFilesResult::to_string(Self) -> String
 pub impl Show for ListFilesResult
-pub impl ToJson for ListFilesResult
-pub impl @json.FromJson for ListFilesResult
 
 // Type aliases
 
 // Traits
-

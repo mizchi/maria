@@ -7,18 +7,18 @@ test "CreateTaskRequest::from_json" {
     "cwd": "/tmp/task",
   }
   let request : CreateTaskRequest = @json.from_json(json)
-  @json.inspect(request.name, content=["Test Task"])
-  @json.inspect(request.model, content=["gpt-4"])
-  @json.inspect(request.message, content=[
+  json_inspect(request.name, content=["Test Task"])
+  json_inspect(request.model, content=["gpt-4"])
+  json_inspect(request.message, content=[
     { "role": "user", "content": "Hello, world!" },
   ])
-  @json.inspect(request.cwd, content=["/tmp/task"])
-  let json : Json = {}
+  json_inspect(request.cwd, content=["/tmp/task"])
+  let json : Json = Json::empty_object()
   let request : CreateTaskRequest = @json.from_json(json)
-  @json.inspect(request.name, content=null)
-  @json.inspect(request.model, content=null)
-  @json.inspect(request.message, content=null)
-  @json.inspect(request.cwd, content=null)
+  json_inspect(request.name, content=null)
+  json_inspect(request.model, content=null)
+  json_inspect(request.message, content=null)
+  json_inspect(request.cwd, content=null)
   let json : Json = {
     "name": null,
     "model": null,
@@ -26,14 +26,14 @@ test "CreateTaskRequest::from_json" {
     "cwd": null,
   }
   let request : CreateTaskRequest = @json.from_json(json)
-  @json.inspect(request.name, content=null)
-  @json.inspect(request.model, content=null)
-  @json.inspect(request.message, content=null)
-  @json.inspect(request.cwd, content=null)
-  @json.inspect(request.web_search, content=null)
+  json_inspect(request.name, content=null)
+  json_inspect(request.model, content=null)
+  json_inspect(request.message, content=null)
+  json_inspect(request.cwd, content=null)
+  json_inspect(request.web_search, content=null)
   let json : Json = { "web_search": true }
   let request : CreateTaskRequest = @json.from_json(json)
-  @json.inspect(request.web_search, content=[true])
+  json_inspect(request.web_search, content=[true])
 }
 
 ///|
@@ -45,11 +45,12 @@ test "CreateTaskResponse::to_json" {
     port: 8080,
     status: @server.Idle,
     queued_messages: [
-      QueuedMessage::{ id: "msg1", message: { "text": "Hello" } },
+      QueuedMessage::{ id: "msg1", message: { "text": "Hello" }, },
     ],
     created: @clock.Timestamp::from_ms(0),
     updated: @clock.Timestamp::from_ms(0),
     web_search: true,
+    model: "gpt-4",
     broadcast: @broadcast.Broadcast::new(),
   }
   let response = CreateTaskResponse::{
@@ -61,7 +62,7 @@ test "CreateTaskResponse::to_json" {
       ),
     ),
   }
-  @json.inspect(response, content={
+  json_inspect(response, content={
     "task": {
       "id": "123e4567-e89b-12d3-a456-426614174000",
       "cwd": "/tmp/example",
@@ -71,6 +72,7 @@ test "CreateTaskResponse::to_json" {
       "updated": 0,
       "web_search": true,
       "queued_messages": [{ "id": "msg1", "message": { "text": "Hello" } }],
+      "model": "gpt-4",
       "name": "example",
     },
     "message": { "id": "223e4567-e89b-12d3-a456-426614174000", "queued": true },

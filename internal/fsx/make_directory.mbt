@@ -7,18 +7,18 @@
 ///   an error.
 pub async fn make_directory(
   path : StringView,
-  recursive? : Bool = false,
-  exists_ok? : Bool = false,
+  recursive~ : Bool = false,
+  exists_ok~ : Bool = false,
 ) -> Unit {
   let dirs = []
   for dir = path {
-    let dir = dir.to_string()
+    let dir = dir.to_owned()
     if dir == "." || dir == "" || @fs.exists(dir) {
       break
     }
     dirs.push(dir)
     if recursive {
-      continue @pathx.dirname(dir)
+      continue Path::dirname(dir).to_string()
     } else {
       break
     }

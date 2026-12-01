@@ -1,4 +1,7 @@
 ///|
+using @path {type Path}
+
+///|
 /// Test basic agent initialization and configuration
 #skip
 async test "agent/initialization" (t : @test.Test) {
@@ -29,11 +32,13 @@ async test "agent/simple_conversation" (t : @test.Test) {
     let mut conversation_started = false
     let mut conversation_ended = false
     let mut message_count = 0
-    agent.add_listener(event => match event.desc {
-      PreConversation => conversation_started = true
-      PostConversation => conversation_ended = true
-      UserMessage(_) => message_count = message_count + 1
-      _ => ()
+    agent.add_listener(event => {
+      match event.desc {
+        PreConversation => conversation_started = true
+        PostConversation => conversation_ended = true
+        UserMessage(_) => message_count = message_count + 1
+        _ => ()
+      }
     })
 
     // Start the agent
@@ -79,24 +84,26 @@ async test "agent/single_tool_call" (t : @test.Test) {
       args => {
         tool_called = true
         guard args is { "a": Number(a, ..), "b": Number(b, ..), .. } else {
-          return @tool.error("Invalid arguments")
+          return @tool.failed("Invalid arguments")
         }
         let sum = a + b
         result.push(sum)
-        @tool.ok({ "result": sum })
+        @tool.success(({ "result": sum } : Json))
       },
     )
     agent.add_tools([calculator_tool.to_agent_tool()])
-    agent.add_listener(event => match event.desc {
-      PreToolCall(tool_call) => tool_name = tool_call.name
-      _ => ()
+    agent.add_listener(event => {
+      match event.desc {
+        PreToolCall(tool_call) => tool_name = tool_call.name
+        _ => ()
+      }
     })
     agent.start()
 
     // Verify tool was called
     inspect(tool_called, content="true")
     inspect(tool_name, content="add_numbers")
-    @json.inspect(result, content=[8])
+    json_inspect(result, content=[8])
   })
 }
 
@@ -127,9 +134,9 @@ async test "agent/multiple_tool_calls" (t : @test.Test) {
       schema=binary_op_schema,
       ToolFn(args => {
         guard args is { "a": Number(a, ..), "b": Number(b, ..), .. } else {
-          return @tool.error("Invalid arguments")
+          return @tool.failed("Invalid arguments")
         }
-        @tool.ok({ "result": a + b })
+        @tool.success(({ "result": a + b } : Json))
       }),
     )
     let multiply_tool = @tool.new(
@@ -138,15 +145,17 @@ async test "agent/multiple_tool_calls" (t : @test.Test) {
       schema=binary_op_schema,
       ToolFn(args => {
         guard args is { "a": Number(a, ..), "b": Number(b, ..), .. } else {
-          return @tool.error("Invalid arguments")
+          return @tool.failed("Invalid arguments")
         }
-        @tool.ok({ "result": a * b })
+        @tool.success(({ "result": a * b } : Json))
       }),
     )
     agent.add_tools([add_tool.to_agent_tool(), multiply_tool.to_agent_tool()])
-    agent.add_listener(event => match event.desc {
-      PreToolCall(tool_call) => tool_calls.push(tool_call.name)
-      _ => ()
+    agent.add_listener(event => {
+      match event.desc {
+        PreToolCall(tool_call) => tool_calls.push(tool_call.name)
+        _ => ()
+      }
     })
     agent.start()
 
@@ -175,13 +184,15 @@ async test "agent/event_system" (t : @test.Test) {
     let mut message_added = false
     let mut token_counted = false
     let mut assistant_response = false
-    agent.add_listener(event => match event.desc {
-      PreConversation => pre_conversation = true
-      PostConversation => post_conversation = true
-      UserMessage(_) => message_added = true
-      TokenCounted(_) => token_counted = true
-      AssistantMessage(_, ..) => assistant_response = true
-      _ => ()
+    agent.add_listener(event => {
+      match event.desc {
+        PreConversation => pre_conversation = true
+        PostConversation => post_conversation = true
+        UserMessage(_) => message_added = true
+        TokenCounted(_) => token_counted = true
+        AssistantMessage(_, ..) => assistant_response = true
+        _ => ()
+      }
     })
     agent.start()
 
@@ -220,14 +231,16 @@ async test "agent/file_operations" (t : @test.Test) {
     // Track if files were created/read
     let mut file_written = false
     let mut _file_read = false
-    agent.add_listener(event => match event.desc {
-      PreToolCall(tool_call) =>
-        match tool_call.name {
-          "replace_in_file" => file_written = true
-          "read_file" => _file_read = true
-          _ => ()
-        }
-      _ => ()
+    agent.add_listener(event => {
+      match event.desc {
+        PreToolCall(tool_call) =>
+          match tool_call.name {
+            "replace_in_file" => file_written = true
+            "read_file" => _file_read = true
+            _ => ()
+          }
+        _ => ()
+      }
     })
     agent.start()
 
@@ -235,7 +248,9 @@ async test "agent/file_operations" (t : @test.Test) {
     inspect(file_written, content="true")
 
     // Verify file was actually created
-    let file_content = @fsx.read_file(@pathx.join(mock.cwd.path(), "test.txt"))
+    let file_content = @fsx.read_file(
+      Path::join(mock.cwd.path(), "test.txt").to_string(),
+    )
     inspect(file_content.contains("Hello"), content="true")
   })
 }
@@ -253,13 +268,15 @@ async test "agent/token_management" (t : @test.Test) {
     )
     let mut token_count = 0
     let mut _context_pruned = false
-    agent.add_listener(event => match event.desc {
-      TokenCounted(count) => token_count = count
-      ContextPruned(origin_token_count~, pruned_token_count~) => {
-        _context_pruned = true
-        inspect(origin_token_count >= pruned_token_count, content="true")
+    agent.add_listener(event => {
+      match event.desc {
+        TokenCounted(count) => token_count = count
+        ContextPruned(origin_token_count~, pruned_token_count~) => {
+          _context_pruned = true
+          inspect(origin_token_count >= pruned_token_count, content="true")
+        }
+        _ => ()
       }
-      _ => ()
     })
     agent.start()
 
@@ -293,25 +310,27 @@ async test "agent/tool_error_handling" (t : @test.Test) {
       schema=binary_op_schema,
       ToolFn(args => {
         guard args is { "a": Number(a, ..), "b": Number(b, ..), .. } else {
-          return @tool.error("Invalid arguments")
+          return @tool.failed("Invalid arguments")
         }
         if b == 0.0 {
-          return @tool.error("Division by zero")
+          return @tool.failed("Division by zero")
         }
-        @tool.ok({ "result": a / b })
+        @tool.success(({ "result": a / b } : Json))
       }),
     )
     agent.add_tools([failing_tool.to_agent_tool()])
-    agent.add_listener(event => match event.desc {
-      PostToolCall(_, result~, rendered~) =>
-        match result {
-          Err(_) => {
-            error_encountered = true
-            inspect(rendered, content="Division by zero")
+    agent.add_listener(event => {
+      match event.desc {
+        PostToolCall(_, result~, rendered~) =>
+          match result {
+            Err(_) => {
+              error_encountered = true
+              inspect(rendered, content="Division by zero")
+            }
+            _ => ()
           }
-          _ => ()
-        }
-      _ => ()
+        _ => ()
+      }
     })
     agent.start()
 
@@ -345,28 +364,30 @@ async test "agent/batch_tool_registration" (t : @test.Test) {
         name="tool1",
         description="First tool",
         schema=empty_schema,
-        ToolFn(_ => @tool.ok({ "result": "tool1" })),
+        ToolFn(_ => @tool.success(({ "result": "tool1" } : Json))),
       ),
       @tool.new(
         name="tool2",
         description="Second tool",
         schema=empty_schema,
-        ToolFn(_ => @tool.ok({ "result": "tool2" })),
+        ToolFn(_ => @tool.success(({ "result": "tool2" } : Json))),
       ),
       @tool.new(
         name="tool3",
         description="Third tool",
         schema=empty_schema,
-        ToolFn(_ => @tool.ok({ "result": "tool3" })),
+        ToolFn(_ => @tool.success(({ "result": "tool3" } : Json))),
       ),
     ]
 
     // Register all tools at once
     agent.add_tools(tools.map(fn(t) { t.to_agent_tool() }))
     let tool_names : Array[String] = []
-    agent.add_listener(event => match event.desc {
-      PreToolCall(tool_call) => tool_names.push(tool_call.name)
-      _ => ()
+    agent.add_listener(event => {
+      match event.desc {
+        PreToolCall(tool_call) => tool_names.push(tool_call.name)
+        _ => ()
+      }
     })
     agent.start()
 
@@ -391,93 +412,16 @@ async test "agent/conversation_history" (t : @test.Test) {
       ),
     )
     let mut message_count = 0
-    agent.add_listener(event => match event.desc {
-      UserMessage(_) => message_count = message_count + 1
-      _ => ()
+    agent.add_listener(event => {
+      match event.desc {
+        UserMessage(_) => message_count = message_count + 1
+        _ => ()
+      }
     })
     agent.start()
 
     // Verify messages were tracked
     assert_true(message_count >= 1)
-  })
-}
-
-///|
-/// Test agent with read multiple files
-#skip
-async test "agent/read_multiple_files" (t : @test.Test) {
-  @mock.run(t, retry=3, mock => {
-    let model = mock.model(name=ClaudeHaiku4_5)
-    let args1 : Json = {
-      "files": [
-        { "path": "foo.txt", "start_line": 1, "end_line": 3 },
-        { "path": "bar.txt", "start_line": 2, "end_line": 4 },
-      ],
-    }
-    let args2 : Json = {
-      "files": [{ "path": "foo.txt" }, { "path": "bar.txt" }],
-    }
-    let system_prompt =
-      $| # read_multiple_files 
-      $|
-      $| This tool allows you to read multiple files at once.
-      $| 
-      $| read_multiple_files parameters: should be the typescript type `{ files : { path : string; start_line?: number; end_line?: number }[] }`
-      $|
-      $| ## examples 
-      $|
-      $| e.g. \{args1.stringify()}
-      $|
-      $| e.g. \{args2.stringify()}
-      $|
-      $|
-    let content =
-      #| Create a file called 'foo.txt' with the content 'Hello, Foo!'.
-      #| Create a file called 'bar.txt' with the content 'Hello, Bar!'.
-      #| Then read both files concat write to 'foo_bar.txt'
-      #|
-    let agent = @agent.new(
-      model,
-      cwd=mock.cwd.path(),
-      logger=mock.logger,
-      system_message=system_prompt,
-      user_message=content,
-    )
-
-    // Add file management tools
-    let file_manager = @file.manager(cwd=mock.cwd.path())
-    agent.add_tools([
-      @read_multiple_files.new(file_manager).to_agent_tool(),
-      @replace_in_file.new(file_manager).to_agent_tool(),
-    ])
-
-    // Track if files were created/read
-    let mut file_written = false
-    let mut multiple_files_read = false
-    agent.add_listener(event => match event.desc {
-      PreToolCall(tool_call) =>
-        match tool_call.name {
-          "replace_in_file" => file_written = true
-          "read_multiple_files" => multiple_files_read = true
-          _ => ()
-        }
-      _ => ()
-    })
-    agent.start()
-
-    // Verify file operations occurred
-    inspect(file_written, content="true")
-    inspect(multiple_files_read, content="true")
-    // Verify file was actually created
-    let file_content = @fsx.read_file(@pathx.join(mock.cwd.path(), "foo.txt"))
-    inspect(file_content.contains("Foo"), content="true")
-    let file_content = @fsx.read_file(@pathx.join(mock.cwd.path(), "bar.txt"))
-    inspect(file_content.contains("Bar"), content="true")
-    let file_content = @fsx.read_file(
-      @pathx.join(mock.cwd.path(), "foo_bar.txt"),
-    )
-    inspect(file_content.contains("Foo"), content="true")
-    inspect(file_content.contains("Bar"), content="true")
   })
 }
 
@@ -498,8 +442,8 @@ async test "load-model-name" (t : @test.Test) {
       .add_directory(".moonagent")
       .add_directory("models")
       .add_file("models.json")
-    models_file.write_string(models.to_json().stringify(indent=2))
-    @json.inspect(mock.json(@json.parse(models_file.read())), content=[
+    models_file.write_string(ToJson::to_json(models).stringify(indent=2))
+    json_inspect(mock.json(@json.parse(models_file.read())), content=[
       {
         "name": "haiku",
         "model_name": "anthropic/claude-haiku-4.5",
@@ -531,21 +475,23 @@ async test "agent/queue_message" (t : @test.Test) {
       cwd=mock.cwd.path(),
       user_message="Hello!",
     )
-    @json.inspect(
+    json_inspect(
       agent.queue_message(@ai.user_message(content="How are you?")),
       content="42858c8d-3684-43ab-837d-ef6894a9b8dc",
     )
-    @json.inspect(
+    json_inspect(
       agent.queue_message(@ai.user_message(content="Thank you")),
       content="aaa2f959-3b7f-4ace-870e-0f67cb28ebe3",
     )
     let message_unqueued = []
-    agent.add_listener(event => match event.desc {
-      MessageUnqueued(id~) => message_unqueued.push(id)
-      _ => ()
+    agent.add_listener(event => {
+      match event.desc {
+        MessageUnqueued(id~) => message_unqueued.push(id)
+        _ => ()
+      }
     })
     agent.start()
-    @json.inspect(message_unqueued, content=[
+    json_inspect(message_unqueued, content=[
       "42858c8d-3684-43ab-837d-ef6894a9b8dc", "aaa2f959-3b7f-4ace-870e-0f67cb28ebe3",
     ])
   })
@@ -567,19 +513,19 @@ async test "agent/set_enabled_tools" (t : @test.Test) {
         name="tool1",
         description="First tool",
         schema=empty_schema,
-        ToolFn(_ => @tool.ok({ "result": "tool1" })),
+        ToolFn(_ => @tool.success(({ "result": "tool1" } : Json))),
       ).to_agent_tool(),
       @tool.new(
         name="tool2",
         description="Second tool",
         schema=empty_schema,
-        ToolFn(_ => @tool.ok({ "result": "tool2" })),
+        ToolFn(_ => @tool.success(({ "result": "tool2" } : Json))),
       ).to_agent_tool(),
       @tool.new(
         name="tool3",
         description="Third tool",
         schema=empty_schema,
-        ToolFn(_ => @tool.ok({ "result": "tool3" })),
+        ToolFn(_ => @tool.success(({ "result": "tool3" } : Json))),
       ).to_agent_tool(),
       @tool.new(
         name="submit_available_tools",
@@ -593,12 +539,12 @@ async test "agent/set_enabled_tools" (t : @test.Test) {
         }),
         ToolFn(args => {
           result = args
-          @tool.ok("Tools submitted successfully")
+          @tool.success("Tools submitted successfully")
         }),
       ).to_agent_tool(),
     ])
     agent.start()
-    @json.inspect(result, content={ "tools": ["tool1", "tool2", "tool3"] })
+    json_inspect(result, content={ "tools": ["tool1", "tool2", "tool3"] })
     result = Json::null()
     agent.set_enabled_tools(
       Set::from_array(["tool1", "tool2", "submit_available_tools"]),
@@ -610,7 +556,7 @@ async test "agent/set_enabled_tools" (t : @test.Test) {
     )
     |> ignore()
     agent.start()
-    @json.inspect(result, content={ "tools": ["tool1", "tool2"] })
+    json_inspect(result, content={ "tools": ["tool1", "tool2"] })
   })
 }
 
@@ -633,7 +579,7 @@ async test "agent/web_search" (t : @test.Test) {
         },
         args => {
           result = args
-          @tool.ok("Year submitted successfully")
+          @tool.success("Year submitted successfully")
         },
       ),
     )
@@ -645,7 +591,7 @@ async test "agent/web_search" (t : @test.Test) {
     )
     |> ignore()
     agent.start()
-    @json.inspect(result is { "year": "2022" | "2023", .. }, content=true)
+    json_inspect(result is { "year": "2022" | "2023", .. }, content=true)
   })
 }
 
@@ -692,15 +638,15 @@ async test "agent/resume" (t : @test.Test) {
         }),
         ToolFn(args => {
           guard args is { "name": String(name), .. } else {
-            return @tool.error("Invalid arguments")
+            return @tool.failed("Invalid arguments")
           }
           result = Some(name)
-          @tool.ok("Name submitted successfully")
+          @tool.success("Name submitted successfully")
         }),
       ),
     )
     agent.start()
-    @json.inspect(
+    json_inspect(
       result is Some(content) && content.contains("Rabbit"),
       content=true,
     )

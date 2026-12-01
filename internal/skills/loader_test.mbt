@@ -1,4 +1,7 @@
 ///|
+using @path {type Path}
+
+///|
 async test "load" (t : @test.Test) {
   @mock.run(t, mock => {
     mock.add_json_tree({
@@ -37,10 +40,10 @@ async test "load" (t : @test.Test) {
       },
     })
     let home = mock.cwd.path()
-    let cwd = @pathx.join(home, "cwd")
+    let cwd = Path::join(home, "cwd").to_string()
     let loader = @skills.Loader::new(home~, cwd~)
     loader.load()
-    @json.inspect(mock.json(loader.skills()), content={
+    json_inspect(mock.json(loader.skills()), content={
       "moonbit-agent-guide": {
         "name": "moonbit-agent-guide",
         "description": "Guide for writing, refactoring, and testing MoonBit projects. Use when working in MoonBit modules or packages, organizing MoonBit files, using moon tooling (build/check/test/doc/ide), or following MoonBit-specific layout, documentation, and testing conventions.",
@@ -67,7 +70,7 @@ async test "load" (t : @test.Test) {
     loader.load_and_apply(messages)
     guard messages is [System(content), ..] else {
       fail(
-        "Messages have wrong structure, expecting [System(content), ..], got \{messages.to_json().stringify(indent=2)}",
+        "Messages have wrong structure, expecting [System(content), ..], got \{ToJson::to_json(messages).stringify(indent=2)}",
       )
     }
     inspect(
@@ -153,7 +156,7 @@ async test "load/empty" (t : @test.Test) {
       "cwd": { ".git": {}, ".moonagent": { "skills": {} } },
     })
     let home = mock.cwd.path()
-    let cwd = @pathx.join(home, "cwd")
+    let cwd = Path::join(home, "cwd").to_string()
     let loader = @skills.Loader::new(home~, cwd~)
     loader.load()
     let messages = [
@@ -163,7 +166,7 @@ async test "load/empty" (t : @test.Test) {
     loader.load_and_apply(messages)
     guard messages is [System(content), ..] else {
       fail(
-        "Messages have wrong structure, expecting [System(content), ..], got \{messages.to_json().stringify(indent=2)}",
+        "Messages have wrong structure, expecting [System(content), ..], got \{ToJson::to_json(messages).stringify(indent=2)}",
       )
     }
     inspect(
@@ -253,7 +256,7 @@ async test "load/lowercase" (t : @test.Test) {
     })
     let home = mock.cwd.path()
     // Add a `.git` marker so the loader stops walking up before reaching `home`.
-    let cwd = @pathx.join(home, "cwd")
+    let cwd = Path::join(home, "cwd").to_string()
     mock.add_json_tree({ "cwd": { ".git": {} } })
     let loader = @skills.Loader::new(home~, cwd~)
     loader.load()
@@ -264,7 +267,7 @@ async test "load/lowercase" (t : @test.Test) {
     loader.load_and_apply(messages)
     guard messages is [System(content), ..] else {
       fail(
-        "Messages have wrong structure, expecting [System(content), ..], got \{messages.to_json().stringify(indent=2)}",
+        "Messages have wrong structure, expecting [System(content), ..], got \{ToJson::to_json(messages).stringify(indent=2)}",
       )
     }
     inspect(
@@ -356,7 +359,7 @@ async test "load/invalid-skill" (t : @test.Test) {
       },
     })
     let home = mock.cwd.path()
-    let cwd = @pathx.join(home, "cwd")
+    let cwd = Path::join(home, "cwd").to_string()
     mock.add_json_tree({ "cwd": { ".git": {} } })
     let loader = @skills.Loader::new(home~, cwd~)
     loader.load()
@@ -367,7 +370,7 @@ async test "load/invalid-skill" (t : @test.Test) {
     loader.load_and_apply(messages)
     guard messages is [System(content), ..] else {
       fail(
-        "Messages have wrong structure, expecting [System(content), ..], got \{messages.to_json().stringify(indent=2)}",
+        "Messages have wrong structure, expecting [System(content), ..], got \{ToJson::to_json(messages).stringify(indent=2)}",
       )
     }
     inspect(
@@ -453,12 +456,12 @@ async test "reload" (t : @test.Test) {
       ),
     )
     let home = mock.cwd.path()
-    let cwd = @pathx.join(home, "cwd")
+    let cwd = Path::join(home, "cwd").to_string()
     // Mark `cwd` as a git repo so the loader stops there.
     mock.add_json_tree({ "cwd": { ".git": {} } })
     let loader = @skills.Loader::new(home~, cwd~)
     loader.load()
-    @json.inspect(mock.json(loader.skills()), content={
+    json_inspect(mock.json(loader.skills()), content={
       "moonbit-agent-guide": {
         "name": "moonbit-agent-guide",
         "description": "Guide for writing, refactoring, and testing MoonBit projects. Use when working in MoonBit modules or packages, organizing MoonBit files, using moon tooling (build/check/test/doc/ide), or following MoonBit-specific layout, documentation, and testing conventions.",
@@ -498,7 +501,7 @@ async test "reload" (t : @test.Test) {
       },
     })
     loader.load()
-    @json.inspect(mock.json(loader.skills()), content={
+    json_inspect(mock.json(loader.skills()), content={
       "moonbit-agent-guide": {
         "name": "moonbit-agent-guide",
         "description": "Guide for writing, refactoring, and testing MoonBit projects. Use when working in MoonBit modules or packages, organizing MoonBit files, using moon tooling (build/check/test/doc/ide), or following MoonBit-specific layout, documentation, and testing conventions.",
@@ -585,12 +588,12 @@ async test "load/parent-directories" (t : @test.Test) {
       },
     })
     let home = mock.cwd.path()
-    let cwd = @pathx.join(home, "project/sub/deep")
+    let cwd = Path::join(home, "project/sub/deep").to_string()
     let loader = @skills.Loader::new(home~, cwd~)
     loader.load()
     // If inside a git repo, load skills from the repo root and all
     // ancestors down to cwd. That means project + sub, and still global.
-    @json.inspect(mock.json(loader.skills()), content={
+    json_inspect(mock.json(loader.skills()), content={
       "moonbit-agent-guide": {
         "name": "moonbit-agent-guide",
         "description": "Guide for writing, refactoring, and testing MoonBit projects. Use when working in MoonBit modules or packages, organizing MoonBit files, using moon tooling (build/check/test/doc/ide), or following MoonBit-specific layout, documentation, and testing conventions.",
@@ -662,10 +665,10 @@ async test "load/no-git-loads-cwd-and-home" (t : @test.Test) {
       },
     })
     let home = mock.cwd.path()
-    let cwd = @pathx.join(home, "cwd")
+    let cwd = Path::join(home, "cwd").to_string()
     let loader = @skills.Loader::new(home~, cwd~)
     loader.load()
-    @json.inspect(mock.json(loader.skills()), content={
+    json_inspect(mock.json(loader.skills()), content={
       "moonbit-agent-guide": {
         "name": "moonbit-agent-guide",
         "description": "Guide for writing, refactoring, and testing MoonBit projects. Use when working in MoonBit modules or packages, organizing MoonBit files, using moon tooling (build/check/test/doc/ide), or following MoonBit-specific layout, documentation, and testing conventions.",

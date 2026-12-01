@@ -1,14 +1,15 @@
 ///|
 /// Delta payload for a streamed chat completion chunk.
+#derive(ToJson)
 pub struct ChatCompletionChunkChoiceDelta {
   content : String?
   refusal : String?
   role : ChatCompletionRole?
   tool_calls : Array[ChatCompletionChunkChoiceDeltaToolCall]?
-} derive(ToJson)
+}
 
 ///|
-impl @json.FromJson for ChatCompletionChunkChoiceDelta with from_json(
+impl @json.FromJson for ChatCompletionChunkChoiceDelta with fn from_json(
   json : Json,
   json_path : @json.JsonPath,
 ) -> ChatCompletionChunkChoiceDelta {
@@ -57,5 +58,8 @@ impl @json.FromJson for ChatCompletionChunkChoiceDelta with from_json(
     }
     None => None
   }
-  ChatCompletionChunkChoiceDelta::{ content, refusal, role, tool_calls }
+  ChatCompletionChunkChoiceDelta::{ content, refusal, role, tool_calls, }
 }
+
+///|
+pub extend ChatCompletionChunkChoiceDelta with ToJson::{to_json}

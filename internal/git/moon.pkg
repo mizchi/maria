@@ -1,0 +1,15 @@
+import {
+  "moonbitlang/x/path",
+  "moonbitlang/maria/internal/spawn",
+  "moonbitlang/maria/internal/fsx",
+  "moonbitlang/async",
+  "moonbitlang/maria/internal/mock",
+  "moonbitlang/core/cmp",
+  "moonbitlang/core/string",
+  "moonbitlang/core/test",
+}
+
+import {
+  "moonbitlang/maria/internal/mock",
+  "moonbitlang/maria/internal/os",
+} for "test"

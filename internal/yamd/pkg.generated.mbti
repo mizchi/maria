@@ -1,9 +1,10 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "moonbitlang/maria/internal/yamd"
 
-import(
-  "moonbit-community/yaml"
-)
+import {
+  "moonbit-community/yaml",
+  "moonbitlang/core/json",
+}
 
 // Values
 pub fn parse(String) -> Document raise @yaml.YamlError
@@ -12,11 +13,10 @@ pub fn parse(String) -> Document raise @yaml.YamlError
 
 // Types and methods
 pub struct Document {
-  meta : Map[String, Json]
+  meta : Map[String, @json.Json]
   text : String
 }
 
 // Type aliases
 
 // Traits
-

@@ -1,14 +1,14 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "moonbitlang/maria/cmd/server"
 
-import(
-  "moonbitlang/core/json"
-  "moonbitlang/maria/agent"
-  "moonbitlang/maria/ai"
-  "moonbitlang/maria/event"
-  "moonbitlang/maria/internal/httpx"
-  "moonbitlang/maria/internal/uuid"
-)
+import {
+  "moonbitlang/core/json",
+  "moonbitlang/maria/agent",
+  "moonbitlang/maria/ai",
+  "moonbitlang/maria/event",
+  "moonbitlang/maria/internal/httpx",
+  "moonbitlang/maria/internal/uuid",
+}
 
 // Values
 pub async fn start(ArrayView[String]) -> Unit
@@ -18,43 +18,51 @@ pub async fn start(ArrayView[String]) -> Unit
 // Types and methods
 type CreateMessageRequest
 pub fn CreateMessageRequest::new(message~ : @ai.Message, web_search? : Bool) -> Self
-pub impl ToJson for CreateMessageRequest
+pub fn CreateMessageRequest::to_json(Self) -> @json.Json
+pub impl @json.ToJson for CreateMessageRequest
 
 type CreateMessageResponse
+pub fn CreateMessageResponse::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn CreateMessageResponse::new(id~ : @uuid.Uuid, queued~ : Bool) -> Self
-pub impl ToJson for CreateMessageResponse
+pub fn CreateMessageResponse::to_json(Self) -> @json.Json
 pub impl @json.FromJson for CreateMessageResponse
+pub impl @json.ToJson for CreateMessageResponse
 
 pub(all) struct RegisterInfo {
   host : String
-  port : Int
+  port : Int32
   id : String
 }
 
+#derive(@json.FromJson, @json.ToJson)
 pub struct RegisterRequest {
   id : String
-  port : Int
+  port : Int32
   new_id : @uuid.Uuid
   cwd : String
   web_search : Bool
+  model : String
 }
-pub impl ToJson for RegisterRequest
-pub impl @json.FromJson for RegisterRequest
+pub fn RegisterRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn RegisterRequest::to_json(Self) -> @json.Json
 
+#derive(@json.FromJson, @json.ToJson)
 pub(all) struct RegisterResponse {
 }
-pub impl ToJson for RegisterResponse
-pub impl @json.FromJson for RegisterResponse
+pub fn RegisterResponse::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn RegisterResponse::to_json(Self) -> @json.Json
 
 type Server
-pub async fn Server::new(name? : String, model? : String, register? : RegisterInfo, serve~ : String, port~ : Int, home? : String, cwd? : String, web_search? : Bool, resume_id? : @uuid.Uuid) -> Self
-pub fn Server::port(Self) -> Int
+pub async fn Server::new(name? : String, model? : String, register? : RegisterInfo, serve~ : String, port~ : Int32, home? : String, cwd? : String, web_search? : Bool, resume_id? : @uuid.Uuid) -> Self
+pub fn Server::port(Self) -> Int32
 pub async fn Server::start(Self) -> Unit
 
 pub(all) enum ServerStreamEvent {
   MariaQueuedMessagesSynchronized(Array[@agent.QueuedMessage])
   Maria(@event.Event)
 }
+pub fn ServerStreamEvent::from_event(@httpx.Event) -> Self raise
+pub fn ServerStreamEvent::to_event(Self) -> @httpx.Event
 pub impl @httpx.FromEvent for ServerStreamEvent
 pub impl @httpx.ToEvent for ServerStreamEvent
 
@@ -62,10 +70,11 @@ pub(all) enum Status {
   Idle
   Busy
 }
-pub impl ToJson for Status
+pub fn Status::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn Status::to_json(Self) -> @json.Json
 pub impl @json.FromJson for Status
+pub impl @json.ToJson for Status
 
 // Type aliases
 
 // Traits
-

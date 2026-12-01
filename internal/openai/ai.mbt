@@ -1,7 +1,8 @@
 ///|
+#derive(Debug, ToJson)
 priv suberror HttpError {
-  HttpError(code~ : Int, body~ : String)
-} derive(Show, ToJson)
+  HttpError(code~ : Int32, body~ : String)
+}
 
 ///|
 /// Execute a chat completion request with the OpenAI API.
@@ -20,8 +21,8 @@ priv suberror HttpError {
 pub async fn chat(
   model~ : @model.Model,
   request : Request,
-  logger? : @pino.Logger = @pino.logger("openai", @pino.Transport::sink()),
-  extra_body? : Map[String, Json] = {},
+  logger~ : @pino.Logger = @pino.logger("openai", @pino.Transport::sink()),
+  extra_body~ : Map[String, Json] = {},
 ) -> ChatCompletion {
   // Dispatch based on model type
   match model.model_type {
@@ -42,9 +43,11 @@ async fn chat_openai(
   @async.retry(
     ExponentialDelay(initial=1000, factor=2.0, maximum=16000),
     max_retry=5,
-    fatal_error=error => match error {
-      HttpError(code=403, ..) => true
-      _ => false
+    fatal_error=error => {
+      match error {
+        HttpError(code=403, ..) => true
+        _ => false
+      }
     },
     () => {
       logger.debug("RequestSent", data={
@@ -53,7 +56,7 @@ async fn chat_openai(
       })
       let url = "\{model.base_url}/chat/completions"
       let uri = Uri::parse(url)
-      let client = @http.Client::new("\{uri.schema}://\{uri.host}", headers={
+      let client = @http.Client("\{uri.schema}://\{uri.host}", headers={
         "Authorization": "Bearer \{model.api_key}",
         "Content-Type": "application/json",
         "Connection": "close",
@@ -67,7 +70,7 @@ async fn chat_openai(
         body[k] = v
       }
       let response = client.post(uri.path, Json::object(body))
-      guard response.code is (200..=299) else {
+      guard response.code is (200..<=299) else {
         raise HttpError(code=response.code, body=client.read_all().text())
       }
       if request.stream is Some(true) {
@@ -120,15 +123,17 @@ async fn chat_codex(
           )
       }
   }
-  let has_refreshed = Ref::new(false)
-  let current_access_token = Ref::new(access_token)
-  let current_account_id = Ref::new(account_id)
+  let has_refreshed = Ref(false)
+  let current_access_token = Ref(access_token)
+  let current_account_id = Ref(account_id)
   @async.retry(
     ExponentialDelay(initial=1000, factor=2.0, maximum=16000),
     max_retry=5,
-    fatal_error=error => match error {
-      HttpError(code=403, ..) => true
-      _ => false
+    fatal_error=error => {
+      match error {
+        HttpError(code=403, ..) => true
+        _ => false
+      }
     },
     () => {
       logger.debug("CodexRequestSent", data={
@@ -151,7 +156,7 @@ async fn chat_codex(
         current_account_id.val,
         codex_request,
       ) catch {
-        HttpError(code=401, ..) as err if not(has_refreshed.val) => {
+        HttpError(code=401, ..) as err if !has_refreshed.val => {
           logger.info("Received 401, attempting to refresh token")
           has_refreshed.val = true // Mark as refreshed to prevent infinite loop
           // Try refresh first, then re-login if refresh fails
@@ -216,14 +221,16 @@ async fn chat_copilot(
         body="Failed to get Copilot credentials: \{err}",
       )
   }
-  let has_refreshed = Ref::new(false)
-  let current_token = Ref::new(credentials.copilot_token)
+  let has_refreshed = Ref(false)
+  let current_token = Ref(credentials.copilot_token)
   @async.retry(
     ExponentialDelay(initial=1000, factor=2.0, maximum=16000),
     max_retry=5,
-    fatal_error=error => match error {
-      HttpError(code=403, ..) => true
-      _ => false
+    fatal_error=error => {
+      match error {
+        HttpError(code=403, ..) => true
+        _ => false
+      }
     },
     () => {
       logger.debug("CopilotRequestSent", data={
@@ -241,7 +248,7 @@ async fn chat_copilot(
             _ => false
           }
         })
-      let client = @http.Client::new("\{uri.schema}://\{uri.host}", headers={
+      let client = @http.Client("\{uri.schema}://\{uri.host}", headers={
         "Authorization": "Bearer \{current_token.val}",
         "Content-Type": "application/json",
         "Connection": "close",
@@ -259,10 +266,10 @@ async fn chat_copilot(
       defer client.close()
       let body = request.to_json()
       let response = client.post(uri.path, body)
-      guard response.code is (200..=299) else {
+      guard response.code is (200..<=299) else {
         let error_body = client.read_all().text()
         // Try to refresh token on 401
-        if response.code == 401 && not(has_refreshed.val) {
+        if response.code == 401 && !has_refreshed.val {
           has_refreshed.val = true // Mark as refreshed to prevent infinite loop
           logger.info("Received 401, attempting to refresh Copilot token")
           let refresh_result : @copilot.Credentials? = Some(
@@ -343,7 +350,7 @@ async fn do_codex_stream_request(
   account_id : String,
   request : @responses.ResponsesRequest,
 ) -> CodexStreamResult raise Error {
-  let client = @http.Client::new("https://chatgpt.com", headers={
+  let client = @http.Client("https://chatgpt.com", headers={
     "Authorization": "Bearer \{access_token}",
     "ChatGPT-Account-ID": account_id,
     "Content-Type": "application/json",
@@ -361,7 +368,7 @@ async fn do_codex_stream_request(
     "/backend-api/codex/responses",
     Json::object(body_obj),
   )
-  guard response.code is (200..=299) else {
+  guard response.code is (200..<=299) else {
     let error_text = client.read_all().text()
     raise HttpError(
       code=response.code,
@@ -378,7 +385,7 @@ async fn do_codex_stream_request(
       Completed => break
     }
   }
-  { text_chunks, output_items }
+  { text_chunks, output_items, }
 }
 
 ///|
@@ -402,10 +409,10 @@ fn ResponseStreamEventReader::new(
 async fn ResponseStreamEventReader::read(
   self : ResponseStreamEventReader,
 ) -> ResponseStreamEvent? {
-  for {
+  for ;; {
     guard self.0.read_until("\n") is Some(line) else { return None }
     guard line is [.. "data: ", .. rest] else { continue }
-    let data = rest.trim().to_string()
+    let data = rest.trim().to_owned()
     if data == "[DONE]" {
       return Some(Completed)
     }
@@ -556,7 +563,7 @@ fn ChunkReader::new(reader : &@io.Reader) -> ChunkReader {
 
 ///|
 async fn ChunkReader::read(self : ChunkReader) -> ChatCompletionChunk? {
-  for {
+  for ;; {
     guard self.0.read_until("\n") is Some(line) else { return None }
     guard line is [.. "data: ", .. rest] else { continue }
     if rest.trim() == "[DONE]" {
@@ -607,11 +614,13 @@ fn extract_first_json_block(content : String) -> String? {
   .drop(1)
   .take(1)
   .next()
-  .bind(block => block
+  .bind(block => {
+    block
     .split("```")
     .take(1)
     .next()
-    .map(s => s.trim(char_set=" \r\n\t").to_string()))
+    .map(s => s.trim(char_set=" \r\n\t").to_owned())
+  })
 }
 
 ///|
@@ -629,7 +638,7 @@ test "extract_first_json_block" {
     #|  "another_key": "another_value"
     #|}
     #|```
-  @json.inspect(extract_first_json_block(content), content=[
+  json_inspect(extract_first_json_block(content), content=[
     "{\n  \"key\": \"value\"\n}",
   ])
 }
@@ -677,9 +686,9 @@ pub async fn json(model~ : @model.Model, prompt~ : String) -> Json {
 /// and JSON schema, allowing the model to generate responses that conform to
 /// the expected structure.
 pub(open) trait Structural: @json.FromJson {
-  name() -> String
-  description() -> String
-  schema() -> @schema.Schema
+  fn name() -> String
+  fn description() -> String
+  fn schema() -> @schema.Schema
 }
 
 ///|

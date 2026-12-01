@@ -18,17 +18,19 @@ The following example shows how to expose a simple JSON endpoint using
 
 ```moonbit check
 ///|
+#derive(ToJson, @json.FromJson)
 struct ExampleRequest {
   name : String
   description : String
-} derive(ToJson, @json.FromJson)
+}
 ```
 
 ```moonbit check
 ///|
+#derive(ToJson)
 enum ExampleResponse {
   Ok(ExampleRequest)
-} derive(ToJson)
+}
 ```
 
 ```mbt check
@@ -47,22 +49,22 @@ async test "Minimal JSON API Server" {
   })
 
   // Start the HTTP server with the router
-  let server = @httpx.Server::new("[::1]", 0)
+  let server = @httpx.Server::new("127.0.0.1", 0)
 
   // Tests to verify the /task endpoint
   @async.with_task_group(group => {
     // Start the server with CORS enabled
-    group.spawn_bg(no_wait=true, () => server.serve(
-      @httpx.cors(router.handler()),
-    ))
-    let (r, b) = @httpx.post_json("http://localhost:\{server.port()}/task", {
+    group.spawn_bg(no_wait=true, () => {
+      server.serve(@httpx.cors(router.handler()))
+    })
+    let (r, b) = @httpx.post_json("http://127.0.0.1:\{server.port()}/task", {
       "name": "Example Task",
       "description": "This is an example task.",
     })
     guard r.code is @status.Ok else {
       fail("Unexpected response code: \{r.code}")
     }
-    @json.inspect(b.json(), content=[
+    json_inspect(b.json(), content=[
       "Ok",
       { "name": "Example Task", "description": "This is an example task." },
     ])
@@ -87,19 +89,19 @@ async test "Router and File Server" {
     w.write("Hello, world! from Router Handler\n")
   })
   router.set_not_found_handler((r, w) => file_server.handle(r, w))
-  let server = @httpx.Server::new("[::1]", 0)
+  let server = @httpx.Server::new("127.0.0.1", 0)
 
   // Start the server and test both the dynamic route and static file serving
   @async.with_task_group(group => {
     group.spawn_bg(() => server.serve(router.handler()), no_wait=true)
-    let (r, b) = @http.get("http://localhost:\{server.port()}/hello")
+    let (r, b) = @http.get("http://127.0.0.1:\{server.port()}/hello")
     guard r.code is @status.Ok else {
       fail("Unexpected response code: \{r.code}")
     }
     guard b.text() is "Hello, world! from Router Handler\n" else {
       fail("Unexpected response body: \{b.text()}")
     }
-    let (r, _) = @http.get("http://localhost:\{server.port()}/")
+    let (r, _) = @http.get("http://127.0.0.1:\{server.port()}/")
     guard r.code is @status.Ok else {
       fail("Unexpected response code: \{r.code}")
     }
@@ -121,22 +123,23 @@ async test "CORS Middleware" {
     w.write("Hello, world! from Router Handler\n")
   })
   router.set_not_found_handler((r, w) => file_server.handle(r, w))
-  let server = @httpx.Server::new("[::1]", 0)
+  let server = @httpx.Server::new("127.0.0.1", 0)
   @async.with_task_group(group => {
-    group.spawn_bg(no_wait=true, () => server.serve(
-      @httpx.cors(router.handler()),
-    ))
-    let (r, b) = @http.get("http://localhost:\{server.port()}/hello")
+    group.spawn_bg(no_wait=true, () => {
+      server.serve(@httpx.cors(router.handler()))
+    })
+    let (r, b) = @http.get("http://127.0.0.1:\{server.port()}/hello")
     guard r.code is @status.Ok else {
       fail("Unexpected response code: \{r.code}")
     }
-    guard r.headers
-      is {
-        "access-control-allow-origin": "*",
-        "access-control-allow-methods": "*",
-        "access-control-allow-headers": "*",
-        ..
-      } else {
+    guard r.headers.get(
+        @http.CaseInsensitiveString("access-control-allow-origin"),
+      ) ==
+      Some("*") &&
+      r.headers.get(@http.CaseInsensitiveString("access-control-allow-methods")) ==
+      Some("*") &&
+      r.headers.get(@http.CaseInsensitiveString("access-control-allow-headers")) ==
+      Some("*") else {
       fail("CORS headers missing or incorrect")
     }
     guard b.text() is "Hello, world! from Router Handler\n" else {

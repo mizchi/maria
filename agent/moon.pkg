@@ -1,0 +1,48 @@
+import {
+  "moonbitlang/maria/model",
+  "moonbitlang/maria/tool",
+  "moonbitlang/maria/internal/token_counter",
+  "moonbitlang/maria/internal/cache",
+  "moonbitlang/maria/internal/conversation",
+  "moonbitlang/maria/internal/rand",
+  "moonbitlang/maria/internal/uuid",
+  "moonbitlang/async",
+  "moonbitlang/maria/internal/pino",
+  "moonbitlang/maria/event",
+  "moonbitlang/maria/internal/rules",
+  "moonbitlang/maria/internal/skills",
+  "moonbitlang/maria/ai",
+  "moonbitlang/maria/internal/openai",
+  "moonbitlang/maria/internal/context_pruner",
+  "moonbitlang/maria/internal/os",
+  "moonbitlang/maria/internal/broadcast",
+  "moonbitlang/maria/internal/jsonx",
+  "moonbitlang/core/deque",
+  "moonbitlang/core/json",
+}
+
+import {
+  "moonbitlang/maria/internal/mock",
+  "moonbitlang/maria/internal/fsx",
+  "moonbitlang/maria/file",
+  "moonbitlang/maria/tools/replace_in_file",
+  "moonbitlang/maria/tools/read_file",
+  "moonbitlang/x/path",
+  "moonbitlang/maria/internal/os",
+} for "test"
+
+import {
+  "moonbitlang/maria/internal/mock",
+} for "wbtest"
+
+import {
+  "moonbitlang/core/debug",
+} for "test"
+
+import {
+  "moonbitlang/core/test",
+} for "test"
+
+import {
+  "moonbitlang/core/test",
+} for "wbtest"

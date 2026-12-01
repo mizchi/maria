@@ -1,9 +1,11 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "moonbitlang/maria/internal/assets"
 
-import(
-  "moonbitlang/maria/internal/pino"
-)
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "moonbitlang/maria/internal/pino",
+}
 
 // Values
 pub async fn install_assets(String, Array[Asset], String, String, @pino.Logger) -> Unit
@@ -11,14 +13,14 @@ pub async fn install_assets(String, Array[Asset], String, String, @pino.Logger) 
 // Errors
 
 // Types and methods
+#derive(@debug.Debug, @json.ToJson)
 pub(all) struct Asset {
   path : String
   content : String
 }
-pub impl Show for Asset
-pub impl ToJson for Asset
+pub fn Asset::to_json(Self) -> @json.Json
+pub fn Asset::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 
 // Traits
-

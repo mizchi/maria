@@ -1,9 +1,9 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "moonbitlang/maria/job"
 
-import(
-  "moonbitlang/core/json"
-)
+import {
+  "moonbitlang/core/json",
+}
 
 // Values
 
@@ -13,14 +13,19 @@ pub suberror InvalidJobId {
 }
 
 // Types and methods
-pub(all) struct Id(Int)
-#deprecated
-pub fn Id::inner(Self) -> Int
-pub impl Eq for Id
-pub impl Hash for Id
+#derive(Eq, Hash)
+pub(all) struct Id(Int32)
+pub fn Id::equal(Self, Self) -> Bool
+pub fn Id::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn Id::hash(Self) -> Int32
+pub fn Id::hash_combine(Self, Hasher) -> Unit
+pub fn Id::not_equal(Self, Self) -> Bool
+pub fn Id::output(Self, &Logger) -> Unit
+pub fn Id::to_json(Self) -> @json.Json
+pub fn Id::to_string(Self) -> String
 pub impl Show for Id
-pub impl ToJson for Id
 pub impl @json.FromJson for Id
+pub impl @json.ToJson for Id
 
 pub struct Job {
   id : Id
@@ -32,9 +37,10 @@ pub struct Job {
   stderr : String
   // private fields
 }
-pub fn Job::status(Self) -> Int?
-pub async fn Job::wait(Self) -> Int
-pub impl ToJson for Job
+pub fn Job::status(Self) -> Int32?
+pub fn Job::to_json(Self) -> @json.Json
+pub async fn Job::wait(Self) -> Int32
+pub impl @json.ToJson for Job
 
 pub struct Manager {
   cwd : String
@@ -45,9 +51,8 @@ pub fn Manager::list(Self) -> Array[Job]
 pub fn Manager::new(cwd~ : String) -> Self
 pub async fn Manager::spawn(Self, name~ : String, description? : String, command~ : String, cwd? : String) -> Job
 pub async fn Manager::start(Self) -> Unit
-pub async fn Manager::wait(Self, Id) -> Int
+pub async fn Manager::wait(Self, Id) -> Int32
 
 // Type aliases
 
 // Traits
-

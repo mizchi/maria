@@ -1,9 +1,12 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "moonbitlang/maria/tool"
 
-import(
-  "moonbitlang/maria/internal/openai"
-)
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "moonbitlang/maria/ai",
+  "moonbitlang/maria/internal/openai",
+}
 
 // Values
 pub fn tool_desc(description~ : String, name~ : String, schema~ : JsonSchema) -> ToolDesc
@@ -12,53 +15,61 @@ pub fn tool_desc(description~ : String, name~ : String, schema~ : JsonSchema) ->
 
 // Types and methods
 type AgentTool
-pub async fn AgentTool::call(Self, Json) -> ToolResult[(Json, String)] noraise
+pub async fn AgentTool::call(Self, @json.Json) -> ToolResult noraise
 pub fn AgentTool::desc(Self) -> ToolDesc
 
-pub(all) struct JsonSchema(Json)
-pub fn JsonSchema::from_json(Json) -> Self
-#deprecated
-pub fn JsonSchema::inner(Self) -> Json
-pub impl Eq for JsonSchema
-pub impl Show for JsonSchema
-pub impl ToJson for JsonSchema
+#derive(Eq, @debug.Debug)
+pub(all) struct JsonSchema(@json.Json)
+pub fn JsonSchema::equal(Self, Self) -> Bool
+pub fn JsonSchema::from_json(@json.Json) -> Self
+pub fn JsonSchema::not_equal(Self, Self) -> Bool
+pub fn JsonSchema::to_json(Self) -> @json.Json
+pub fn JsonSchema::to_repr(Self) -> @debug.Repr
+pub impl @json.ToJson for JsonSchema
 
-pub struct Tool[Output] {
+pub struct Tool {
   desc : ToolDesc
   // private fields
 }
 #as_free_fn
-pub async fn[Output] Tool::call(Self[Output], Json) -> ToolResult[Output] noraise
+pub async fn Tool::call(Self, @json.Json) -> ToolResult noraise
 #as_free_fn
-pub fn[Output] Tool::new(description~ : String, name~ : String, schema~ : JsonSchema, ToolFn[Output]) -> Self[Output]
-pub fn[Output : ToJson + Show] Tool::to_agent_tool(Self[Output]) -> AgentTool
+pub fn Tool::new(description~ : String, name~ : String, schema~ : JsonSchema, ToolFn) -> Self
+pub fn Tool::to_agent_tool(Self) -> AgentTool
 
+#derive(Eq, @debug.Debug, @json.ToJson)
 pub struct ToolDesc {
   description : String
   name : String
   schema : JsonSchema
 }
+pub fn ToolDesc::equal(Self, Self) -> Bool
+pub fn ToolDesc::not_equal(Self, Self) -> Bool
+pub fn ToolDesc::to_json(Self) -> @json.Json
 pub fn ToolDesc::to_openai(Self) -> @openai.ChatCompletionToolParam
-pub impl Eq for ToolDesc
-pub impl Show for ToolDesc
-pub impl ToJson for ToolDesc
+pub fn ToolDesc::to_repr(Self) -> @debug.Repr
 
-pub(all) struct ToolFn[Output](async (Json) -> ToolResult[Output] noraise)
-#deprecated
-pub fn[Output] ToolFn::inner(Self[Output]) -> async (Json) -> ToolResult[Output] noraise
+pub(all) struct ToolFn(async (@json.Json) -> ToolResult noraise)
 
-pub enum ToolResult[Output] {
-  Ok(Output)
-  Error(Error, String)
+pub enum ToolResult {
+  Success(&ToolOutput)
+  Failed(Error)
 }
 #as_free_fn
-pub fn[Output] ToolResult::error(String, error? : Error) -> Self[Output]
+pub fn ToolResult::failed(String) -> Self
+pub fn ToolResult::output(Self, &Logger) -> Unit
 #as_free_fn
-pub fn[Output] ToolResult::ok(Output) -> Self[Output]
-pub impl[Output : Show] Show for ToolResult[Output]
-pub impl[Output : ToJson] ToJson for ToolResult[Output]
+pub fn ToolResult::success(&ToolOutput) -> Self
+pub fn ToolResult::to_json(Self) -> @json.Json
+pub fn ToolResult::to_string(Self) -> String
+pub impl Show for ToolResult
+pub impl @json.ToJson for ToolResult
 
 // Type aliases
 
 // Traits
-
+pub(open) trait ToolOutput {
+  fn to_message(Self) -> @ai.Message
+}
+pub impl ToolOutput for String
+pub impl ToolOutput for @json.Json

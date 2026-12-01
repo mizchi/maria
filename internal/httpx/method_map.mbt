@@ -27,7 +27,8 @@ fn[T] MethodMap::get(self : MethodMap[T], method_ : Method) -> T? {
 }
 
 ///|
-fn[T] MethodMap::op_get(self : MethodMap[T], method_ : Method) -> T {
+#alias("_[_]")
+fn[T] MethodMap::get_exn(self : MethodMap[T], method_ : Method) -> T {
   guard self.get(method_) is Some(value) else {
     abort("MethodMap: no value for method \{method_}")
   }
@@ -35,11 +36,8 @@ fn[T] MethodMap::op_get(self : MethodMap[T], method_ : Method) -> T {
 }
 
 ///|
-fn[T] MethodMap::op_set(
-  self : MethodMap[T],
-  method_ : Method,
-  value : T,
-) -> Unit {
+#alias("_[_]=_")
+fn[T] MethodMap::set(self : MethodMap[T], method_ : Method, value : T) -> Unit {
   match method_ {
     Method::Get => self.get = Some(value)
     Method::Head => self.head = Some(value)
@@ -71,13 +69,15 @@ fn[T] MethodMap::new() -> MethodMap[T] {
 ///|
 fn[T] MethodMap::keys(self : MethodMap[T]) -> Iter[Method] {
   let mut i = 0
-  Iter::new(() => while i < methods.length() {
-    let method_ = methods[i]
-    i += 1
-    if self.get(method_) is Some(_) {
-      break Some(method_)
+  Iter(() => {
+    while i < methods.length() {
+      let method_ = methods[i]
+      i += 1
+      if self.get(method_) is Some(_) {
+        break Some(method_)
+      }
+    } nobreak {
+      None
     }
-  } else {
-    None
   })
 }

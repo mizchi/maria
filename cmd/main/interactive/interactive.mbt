@@ -10,35 +10,37 @@ pub async fn interactive(args : ArrayView[String]) -> Unit {
   let mut web_search : Bool = false
   let mut log_file : String? = None
   let mut resume_id : @uuid.Uuid? = None
-  loop args {
-    ["--prompt" | "-p", value, .. rest] => {
-      prompt = Some(value)
-      continue rest
-    }
-    ["--model" | "-m", value, .. rest] => {
-      model = Some(value)
-      continue rest
-    }
-    ["--web-search", .. rest] => {
-      web_search = true
-      continue rest
-    }
-    ["--log-file", value, .. rest] => {
-      log_file = Some(value)
-      continue rest
-    }
-    ["--resume" | "-r", value, .. rest] => {
-      let value = @uuid.parse(value) catch {
-        _ =>
-          raise @argument.InvalidArgument(
-            "Invalid resume ID: '\{value}' is not a valid UUID.",
-          )
+  for args = args {
+    match args {
+      ["--prompt" | "-p", value, .. rest] => {
+        prompt = Some(value)
+        continue rest
       }
-      resume_id = Some(value)
-      continue rest
+      ["--model" | "-m", value, .. rest] => {
+        model = Some(value)
+        continue rest
+      }
+      ["--web-search", .. rest] => {
+        web_search = true
+        continue rest
+      }
+      ["--log-file", value, .. rest] => {
+        log_file = Some(value)
+        continue rest
+      }
+      ["--resume" | "-r", value, .. rest] => {
+        let value = @uuid.parse(value) catch {
+          _ =>
+            raise @argument.InvalidArgument(
+              "Invalid resume ID: '\{value}' is not a valid UUID.",
+            )
+        }
+        resume_id = Some(value)
+        continue rest
+      }
+      [unknown, ..] => raise @argument.InvalidArgument(unknown)
+      [] => break
     }
-    [unknown, ..] => raise @argument.InvalidArgument(unknown)
-    [] => break
   }
   let logger = match log_file {
     Some(log_file) =>
@@ -55,30 +57,32 @@ pub async fn interactive(args : ArrayView[String]) -> Unit {
     } else {
       @maria.Maria::new(model~, web_search~, logger?)
     }
-    maria.agent.add_listener(event => match event.desc {
-      AssistantMessage(content, ..) =>
-        if !content.is_blank() {
-          println(content)
+    maria.agent.add_listener(event => {
+      match event.desc {
+        AssistantMessage(content, ..) =>
+          if !content.is_blank() {
+            println(content)
+          }
+        PreToolCall(tool_call) =>
+          match tool_call.arguments {
+            None => println("% \{tool_call.name}")
+            Some(arguments) =>
+              try {
+                let arguments = @json.parse(arguments)
+                println("% \{tool_call.name} \{arguments.stringify(indent=2)}")
+              } catch {
+                _ => println("% \{tool_call.name}\n  \{arguments}")
+              }
+          }
+        PostToolCall(_, rendered~, ..) => {
+          let lines = rendered.split("\n").collect()
+          for i = 0; i < lines.length(); i = i + 1 {
+            let text = lines[i]
+            println("> \{text}")
+          }
         }
-      PreToolCall(tool_call) =>
-        match tool_call.arguments {
-          None => println("% \{tool_call.name}")
-          Some(arguments) =>
-            try {
-              let arguments = @json.parse(arguments)
-              println("% \{tool_call.name} \{arguments.stringify(indent=2)}")
-            } catch {
-              _ => println("% \{tool_call.name}\n  \{arguments}")
-            }
-        }
-      PostToolCall(_, rendered~, ..) => {
-        let lines = rendered.split("\n").collect()
-        for i = 0; i < lines.length(); i = i + 1 {
-          let text = lines[i]
-          println("> \{text}")
-        }
+        _ => ()
       }
-      _ => ()
     })
     async fn clear_inputs_and_prompt(
       maria : @maria.Maria,
@@ -86,7 +90,7 @@ pub async fn interactive(args : ArrayView[String]) -> Unit {
     ) -> Unit {
       let qms = maria.agent.clear_inputs()
       for qm in qms {
-        rl.set_prompt("$ ")
+        rl.set_prompt(b"$ ")
         rl.set_line(@encoding/utf8.encode(qm.message.content()))
         rl.prompt()
         break
@@ -95,31 +99,35 @@ pub async fn interactive(args : ArrayView[String]) -> Unit {
 
     let rl = @readline.interface(input=@stdio.stdin, output=@stdio.stdout)
     let mut task : @async.Task[Unit]? = None
-    group.spawn_bg(() => for {
-      rl.start() catch {
-        @readline.CtrlC =>
-          if task is Some(round) {
-            round.cancel()
-            clear_inputs_and_prompt(maria, rl)
-          } else {
-            // Clear the current input line
-            println("")
-            rl.set_line("")
-            // Re-prompt the user
-            rl.set_prompt("$ ")
-            rl.prompt()
-            continue
-          }
-        error => raise error
+    group.spawn_bg(() => {
+      for ;; {
+        rl.start() catch {
+          @readline.CtrlC =>
+            if task is Some(round) {
+              round.cancel()
+              clear_inputs_and_prompt(maria, rl)
+            } else {
+              // Clear the current input line
+              println("")
+              rl.set_line(b"")
+              // Re-prompt the user
+              rl.set_prompt(b"$ ")
+              rl.prompt()
+              continue
+            }
+          error => raise error
+        }
       }
     })
     if prompt is Some(prompt) {
       println("$ \{prompt}")
       let round = group.spawn(
-        () => maria.start(prompt~) catch {
-          error => {
-            println("! \{error}")
-            clear_inputs_and_prompt(maria, rl)
+        () => {
+          maria.start(prompt~) catch {
+            error => {
+              println("! \{error}")
+              clear_inputs_and_prompt(maria, rl)
+            }
           }
         },
         allow_failure=true,
@@ -133,14 +141,16 @@ pub async fn interactive(args : ArrayView[String]) -> Unit {
       }
     }
     while true {
-      rl.set_prompt("$ ")
+      rl.set_prompt(b"$ ")
       rl.prompt()
       let prompt = rl.read_line()
       let round = group.spawn(
-        () => maria.start(prompt~) catch {
-          error => {
-            println("! \{error}")
-            clear_inputs_and_prompt(maria, rl)
+        () => {
+          maria.start(prompt~) catch {
+            error => {
+              println("! \{error}")
+              clear_inputs_and_prompt(maria, rl)
+            }
           }
         },
         allow_failure=true,

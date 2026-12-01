@@ -1,9 +1,10 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "moonbitlang/maria/clock"
 
-import(
-  "moonbitlang/core/json"
-)
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
 
 // Values
 pub let epoch : Epoch
@@ -12,23 +13,32 @@ pub let epoch : Epoch
 
 // Types and methods
 type Epoch
+pub fn Epoch::now(Self) -> Timestamp
+pub fn Epoch::now_str(Self) -> String
 pub impl Clock for Epoch
 
+#derive(Eq)
 type Timestamp
+pub fn Timestamp::equal(Self, Self) -> Bool
+pub fn Timestamp::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn Timestamp::from_ms(Int64) -> Self
 pub fn Timestamp::ms(Self) -> Int64
 pub fn Timestamp::ms_since(Self, Self) -> Int64
+pub fn Timestamp::not_equal(Self, Self) -> Bool
+pub fn Timestamp::output(Self, &Logger) -> Unit
+pub fn Timestamp::to_json(Self) -> @json.Json
+pub fn Timestamp::to_repr(Self) -> @debug.Repr
+pub fn Timestamp::to_string(Self) -> String
 pub fn Timestamp::truncate_to_s(Self) -> Int64
-pub impl Eq for Timestamp
 pub impl Show for Timestamp
-pub impl ToJson for Timestamp
+pub impl @debug.Debug for Timestamp
 pub impl @json.FromJson for Timestamp
+pub impl @json.ToJson for Timestamp
 
 // Type aliases
 
 // Traits
 pub(open) trait Clock {
-  now(Self) -> Timestamp
-  now_str(Self) -> String
+  fn now(Self) -> Timestamp
+  fn now_str(Self) -> String
 }
-

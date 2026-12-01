@@ -18,11 +18,9 @@ struct Server {
   /// Directory served as static assets (usually `cmd/server`).
   serve : String
   /// TCP port bound by the underlying HTTP server.
-  port : Int
+  port : Int32
   /// Underlying HTTP listener that dispatches all endpoints.
   http_server : @httpx.Server
-  /// Working directory used for model loading and MoonBit module discovery.
-  cwd : String
 }
 
 ///|
@@ -34,7 +32,7 @@ fn Server::status(self : Server) -> Status {
 }
 
 ///|
-pub fn Server::port(self : Server) -> Int {
+pub fn Server::port(self : Server) -> Int32 {
   self.port
 }
 
@@ -47,10 +45,10 @@ pub async fn Server::new(
   model? : String,
   register? : RegisterInfo,
   serve~ : String,
-  port~ : Int,
+  port~ : Int32,
   home? : String,
   cwd? : String,
-  web_search? : Bool = false,
+  web_search~ : Bool = false,
   resume_id? : @uuid.Uuid,
 ) -> Server {
   let home = match home {
@@ -60,7 +58,12 @@ pub async fn Server::new(
   let broadcast = @broadcast.Broadcast::new()
   let uuid = @uuid.generator(@rand.chacha8())
   guard @model.load(home~, name?=model) is Some(model) else {
-    fail("Failed to load model '\{model}' from cwd '\{cwd}'")
+    fail(
+      "Failed to load model " +
+      @debug.to_string(model) +
+      " from cwd " +
+      @debug.to_string(cwd),
+    )
   }
   let maria = if resume_id is Some(resume_id) {
     @maria.Maria::resume_(model~, resume_id, web_search~)
@@ -76,32 +79,26 @@ pub async fn Server::new(
       new_id=maria.agent.id(),
       web_search=maria.agent.web_search,
       cwd=maria.agent.cwd,
+      model=maria.agent.model.name,
     )
     |> ignore()
   } else {
-    println(
-      "[WARN] (Server) No register information provided; skipping registration.",
-    )
+    logger.warn("No register information provided; skipping registration.")
     let pid = @spawn.getpid()
-    println("[INFO] (Server \{pid}) Listening on port \{port}")
-    println(
-      "[INFO] (Server \{pid}) Visit http://localhost:\{port}/ to access the server.",
-    )
-  }
-  let cwd = match cwd {
-    Some(cwd) => cwd
-    None => @os.cwd()
+    logger.info("Listening on port \{port}", data={ "pid": pid })
+    logger.info("Visit http://localhost:\{port}/ to access the server.", data={
+      "pid": pid,
+    })
   }
   Server::{
     uuid,
     maria,
     broadcast,
-    message_queue: @aqueue.new(kind=Unbounded),
+    message_queue: @aqueue.Queue(kind=Unbounded),
     task: None,
     serve,
     port,
     http_server,
-    cwd,
   }
 }
 
@@ -109,81 +106,47 @@ pub async fn Server::new(
 /// Central HTTP router that handles static files, REST endpoints, and SSE
 /// streams behind the necessary CORS wrapper.
 async fn Server::serve_http(self : Server) -> Unit {
+  let router = @httpx.Router::new()
+  router.add_handler(Get, "/v1/status", (_, w) => {
+    let w = @httpx.JsonResponseWriter::new(w)
+    w.write_header(200)
+    w.write_json({
+      "status": self.status(),
+      "web_search": self.maria.agent.web_search,
+    })
+  })
+  router.add_handler(Post, "/v1/cancel", (_, w) => self.cancel_maria(w))
+  router.add_handler(Get, "/v1/queued-messages", (_, w) => {
+    self.get_queued_messages(w)
+  })
+  router.add_handler(Get, "/v1/events", (_, w) => self.get_events(w))
+  router.add_handler(Post, "/v1/external-event/cancel", (_, w) => {
+    self.send_cancellation_event(w)
+  })
+  router.add_handler(Get, "/v1/tools", (_, w) => self.get_tools(w))
+  router.add_handler(Get, "/v1/system-prompt", (_, w) => {
+    self.get_system_prompt(w)
+  })
+  router.add_handler(Post, "/v1/message", (r, w) => self.create_message(r, w))
+  router.add_handler(Post, "/v1/external-event", (r, w) => {
+    let r = @httpx.JsonRequestReader::new(r)
+    self.send_external_event(r.read_json(), w)
+  })
+  router.add_handler(Post, "/v1/external-event/user-message", (r, w) => {
+    let r = @httpx.JsonRequestReader::new(r)
+    self.send_user_message_event(r.read_json(), w)
+  })
+  router.add_handler(Post, "/v1/enabled-tools", (r, w) => {
+    let r = @httpx.JsonRequestReader::new(r)
+    self.set_enabled_tools(r.read_json(), w)
+  })
+  router.add_handler(Post, "/v1/system-prompt", (r, w) => {
+    let r = @httpx.JsonRequestReader::new(r)
+    self.set_system_prompt(r.read_json(), w)
+  })
   let file_server = @httpx.FileServer::new(self.serve)
-  self.http_server.serve(
-    @httpx.cors((r, w) => {
-      println("[INFO] (Server) Received request: \{r.method_} \{r.path}")
-      try {
-        match (r.method_, r.path) {
-          (Options, _) => w.write_header(204)
-          (Get, "/") => {
-            let index_html = html_read_file(
-              @pathx.join(self.serve, "index.html"),
-            )
-            w.header().set("Content-Type", "text/html")
-            w.write_header(200)
-            w.write(index_html)
-          }
-          (Get, "/v1/status") =>
-            w.send_json(code=200, {
-              "status": self.status(),
-              "web_search": self.maria.agent.web_search,
-            })
-          (Post, "/v1/cancel") => self.cancel_maria(w)
-          (Get, "/v1/queued-messages") => self.get_queued_messages(w)
-          (Get, "/v1/events") => self.get_events(w)
-          (Post, "/v1/external-event/cancel") => self.send_cancellation_event(w)
-          (Get, "/v1/tools") => self.get_tools(w)
-          (Get, "/v1/system-prompt") => self.get_system_prompt(w)
-          (Get, "/v1/moonbit/modules") => self.list_moonbit_modules(w)
-          (Get, _) => file_server.handle(r, w)
-          (
-            Post,
-            "/v1/message"
-            | "/v1/external-event"
-            | "/v1/external-event/diagnostics"
-            | "/v1/external-event/user-message"
-            | "/v1/enabled-tools"
-            | "/v1/system-prompt"
-            | "/v1/moonbit/publish",
-          ) => {
-            // Parse JSON once for all POST endpoints that need it
-            let json = r.body.read_all().json() catch {
-                error =>
-                  raise json_error(400, "BadRequest", {
-                    "error": {
-                      "code": -1,
-                      "message": "Invalid JSON in request body: \{error}",
-                    },
-                  })
-              }
-            match r.path {
-              "/v1/message" => self.create_message(json, w)
-              "/v1/external-event" => self.send_external_event(json, w)
-              "/v1/external-event/diagnostics" =>
-                self.send_diagnostics_event(json, w)
-              "/v1/external-event/user-message" =>
-                self.send_user_message_event(json, w)
-              "/v1/enabled-tools" => self.set_enabled_tools(json, w)
-              "/v1/system-prompt" => self.set_system_prompt(json, w)
-              "/v1/moonbit/publish" => publish_moonbit_module(json, w)
-              _ => fail("unreachable")
-            }
-          }
-          _ =>
-            w.send_json(code=404, {
-              "error": { "code": -1, "message": "Unknown endpoint: \{r.path}" },
-            })
-        }
-      } catch {
-        HttpError(code~, reason~, body~) => {
-          w.write_header(code, reason~)
-          w.write(body)
-        }
-        error => raise error
-      }
-    }),
-  )
+  router.set_not_found_handler((r, w) => file_server.handle(r, w))
+  self.http_server.serve(@httpx.cors(router.handler()))
 }
 
 ///|
@@ -198,32 +161,41 @@ async fn Server::start_maria(self : Server) -> Unit {
         web_search?=msg.web_search,
       )
       group.spawn_bg(
-        () => while true {
-          let (msg, idq) = self.message_queue.get()
-          let id = self.maria.agent.queue_message(
-            msg.message,
-            web_search?=msg.web_search,
-          )
-          idq.put((id, true))
+        () => {
+          while true {
+            let (msg, idq) = self.message_queue.get()
+            let id = self.maria.agent.queue_message(
+              msg.message,
+              web_search?=msg.web_search,
+            )
+            idq.put((id, true))
+          }
         },
         no_wait=true,
       )
       idq.put((id, false))
       let task = group.spawn(
         () => {
-          println("[INFO] (Server) Starting Maria task...")
-          self.maria.agent.start() catch {
-            error => {
-              println("[ERROR] (Server) Maria task failed: \{error}")
-              if !@async.is_being_cancelled() {
-                self.broadcast.put(
-                  @event.Event::new(id=self.uuid.v4(), Failed(error.to_json())),
-                )
-              } else {
-                self.broadcast.put(
-                  @event.Event::new(id=self.uuid.v4(), @event.Cancelled),
-                )
-              }
+          logger.info("Starting Maria task...")
+          // Cancellation is a separate control signal in the current async
+          // runtime, so a catch-all error handler cannot observe it.
+          match
+            (Ok(@async.handle_cancellation(() => self.maria.agent.start())) catch {
+              error => Err(error)
+            }) {
+            Ok(Some(value)) => value
+            Ok(None) =>
+              self.broadcast.put(
+                @event.Event::new(id=self.uuid.v4(), @event.Cancelled),
+              )
+            Err(error) => {
+              self.broadcast.put(
+                @event.Event::new(
+                  id=self.uuid.v4(),
+                  Failed(ToJson::to_json(error)),
+                ),
+              )
+              logger.error("Maria task failed: " + @debug.to_string(error))
               raise error
             }
           }
@@ -244,7 +216,7 @@ async fn Server::start_maria(self : Server) -> Unit {
 ///|
 async fn @httpx.ResponseWriter::send_json(
   self : Self,
-  code~ : Int,
+  code~ : Int32,
   json : Json,
 ) -> Unit {
   self.header().set("Content-Type", "application/json")
@@ -263,7 +235,7 @@ async fn Server::cancel_maria(self : Server, w : @httpx.ResponseWriter) -> Unit 
   }
   task.cancel()
   let pms = self.maria.agent.clear_inputs()
-  w.send_json(code=200, { "pending_messages": pms.to_json() })
+  w.send_json(code=200, { "pending_messages": ToJson::to_json(pms) })
 }
 
 ///|
@@ -283,28 +255,28 @@ pub(all) enum ServerStreamEvent {
 }
 
 ///|
-pub impl @httpx.FromEvent for ServerStreamEvent with from_event(
+pub impl @httpx.FromEvent for ServerStreamEvent with fn from_event(
   event : @httpx.Event,
 ) -> ServerStreamEvent raise {
-  let { event, data } = event
+  let { event, data, } = event
   let data = @json.parse(data)
   match event {
     Some("maria.queued_messages.synchronized") =>
       ServerStreamEvent::MariaQueuedMessagesSynchronized(@json.from_json(data))
     Some("maria") => ServerStreamEvent::Maria(@json.from_json(data))
-    _ => fail("unrecognized event type: \{event}")
+    _ => fail("unrecognized event type: " + @debug.to_string(event))
   }
 }
 
 ///|
-pub impl @httpx.ToEvent for ServerStreamEvent with to_event(
+pub impl @httpx.ToEvent for ServerStreamEvent with fn to_event(
   self : ServerStreamEvent,
 ) -> @httpx.Event {
   match self {
     ServerStreamEvent::MariaQueuedMessagesSynchronized(queued_messages) =>
       @httpx.Event::new(
         event="maria.queued_messages.synchronized",
-        data=queued_messages.to_json().stringify(),
+        data=ToJson::to_json(queued_messages).stringify(),
       )
     ServerStreamEvent::Maria(event) =>
       @httpx.Event::new(event="maria", data=event.to_json().stringify())
@@ -340,14 +312,14 @@ async fn Server::get_queued_messages(
   let queued_messages : Array[Json] = self.maria.agent
     .queued_messages()
     .map(m => { "id": m.id, "message": m.message.to_openai() })
-  w.send_json(code=200, queued_messages.to_json())
+  w.send_json(code=200, ToJson::to_json(queued_messages))
 }
 
 ///|
 /// Lists the registered tools and whether each one is currently enabled.
 async fn Server::get_tools(self : Server, w : @httpx.ResponseWriter) -> Unit {
   let tools = self.maria.agent.tools()
-  let tools_json : Map[String, Json] = {}
+  let tools_json : Map[String, Json] = Map([])
   for name, tool in tools {
     tools_json[name] = { "enabled": tool.enabled() }
   }
@@ -361,7 +333,7 @@ async fn Server::get_system_prompt(
   w : @httpx.ResponseWriter,
 ) -> Unit {
   let res : Json = match self.maria.agent.system_prompt() {
-    Some(sys) => sys.to_json()
+    Some(sys) => ToJson::to_json(sys)
     None => Json::null()
   }
   w.send_json(code=200, res)
@@ -384,70 +356,30 @@ async fn Server::send_external_event(
   w : @httpx.ResponseWriter,
 ) -> Unit {
   guard json is { "type": String(event_type), .. } else {
-    raise json_error(400, "BadRequest", {
-      "error": "Missing 'type' field in request body",
-    })
+    raise @httpx.JsonError::new(
+      @status.BadRequest,
+      "Missing 'type' field in request body",
+    )
   }
   let queue = self.maria.agent.external_events()
   match event_type {
     "Cancelled" => queue.send(@event.Cancelled)
     "UserMessage" => {
       guard json is { "message": String(message), .. } else {
-        raise json_error(400, "BadRequest", {
-          "error": "Missing 'message' field for UserMessage event",
-        })
+        raise @httpx.JsonError::new(
+          @status.BadRequest,
+          "Missing 'message' field for UserMessage event",
+        )
       }
       queue.send(UserMessage(message))
     }
-    "Diagnostics" => {
-      guard json is { "diagnostics": String(diagnostics_jsonl), .. } else {
-        raise json_error(400, "BadRequest", {
-          "error": "Missing 'diagnostics' field for Diagnostics event",
-        })
-      }
-      let diagnostics = @diagnostics.from_jsonl(diagnostics_jsonl)
-      queue.send(Diagnostics(diagnostics))
-    }
     _ =>
-      raise json_error(400, "BadRequest", {
-        "error": "Unknown event type: \{event_type}. Expected 'UserMessage', 'Cancelled', or 'Diagnostics'",
-      })
+      raise @httpx.JsonError::new(
+        @status.BadRequest,
+        "Unknown event type: \{event_type}. Expected 'UserMessage' or 'Cancelled'",
+      )
   }
   w.send_json(code=200, { "success": true })
-}
-
-///|
-/// Sends diagnostics from the IDE to the agent.
-///
-/// Request body:
-/// ```json
-/// {
-///   "diagnostics": "...<JSONL string>..."  // or
-///   "diagnostics": [ { "error_code": ..., "level": ..., "loc": ..., "message": ... }, ... ]
-/// }
-/// ```
-async fn Server::send_diagnostics_event(
-  self : Server,
-  json : Json,
-  w : @httpx.ResponseWriter,
-) -> Unit {
-  let diagnostics = match json {
-    { "diagnostics": String(jsonl), .. } => @diagnostics.from_jsonl(jsonl)
-    { "diagnostics": Array(_) as arr, .. } =>
-      // Convert JSON array to JSONL and parse
-      @diagnostics.from_jsonl(
-        arr.stringify(), // This works because from_jsonl handles JSON per line
-      )
-    _ =>
-      raise json_error(400, "BadRequest", {
-        "error": "Missing 'diagnostics' field in request body",
-      })
-  }
-  self.maria.agent.external_events().send(Diagnostics(diagnostics))
-  w.send_json(code=200, {
-    "success": true,
-    "count": diagnostics.length().to_json(),
-  })
 }
 
 ///|
@@ -465,9 +397,10 @@ async fn Server::send_user_message_event(
   w : @httpx.ResponseWriter,
 ) -> Unit {
   guard json is { "message": String(message), .. } else {
-    raise json_error(400, "BadRequest", {
-      "error": "Missing 'message' field in request body",
-    })
+    raise @httpx.JsonError::new(
+      @status.BadRequest,
+      "Missing 'message' field in request body",
+    )
   }
   self.maria.agent.external_events().send(UserMessage(message))
   w.send_json(code=200, { "success": true })
@@ -482,4 +415,14 @@ async fn Server::send_cancellation_event(
 ) -> Unit {
   self.maria.agent.external_events().send(Cancelled)
   w.send_json(code=200, { "success": true })
+}
+
+///|
+pub extend ServerStreamEvent with @moonbitlang/maria/internal/httpx.FromEvent::{
+  from_event,
+}
+
+///|
+pub extend ServerStreamEvent with @moonbitlang/maria/internal/httpx.ToEvent::{
+  to_event,
 }

@@ -1,0 +1,25 @@
+import {
+  "moonbitlang/maria/internal/errno",
+  "moonbitlang/maria/internal/c",
+  "moonbitlang/core/encoding/utf8" @encoding/utf8,
+  "moonbitlang/core/env",
+}
+
+import {
+  "moonbitlang/maria/internal/spawn",
+  "moonbitlang/async",
+  "moonbitlang/maria/internal/mock",
+  "moonbitlang/core/string",
+} for "test"
+
+options(
+  "native-stub": [ "os.c" ],
+  targets: {
+    "os_debug_test.mbt": [ "debug" ],
+    "os_release_test.mbt": [ "release" ],
+  },
+)
+
+import {
+  "moonbitlang/core/test",
+} for "test"

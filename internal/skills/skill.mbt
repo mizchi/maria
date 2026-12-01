@@ -1,4 +1,5 @@
 ///|
+#derive(Debug, ToJson)
 pub struct Skill {
   name : String
   description : String
@@ -9,7 +10,7 @@ pub struct Skill {
   allowed_tools : Array[String]
   metadata : Json?
   location : String
-} derive(Show, ToJson)
+}
 
 ///|
 fn validate_name(
@@ -44,9 +45,10 @@ fn validate_description(desc : String) -> Unit raise SkillFormatError {
 }
 
 ///|
+#derive(Debug, ToJson)
 priv suberror SkillFormatError {
   SkillFormatError(String)
-} derive(Show, ToJson)
+}
 
 ///|
 /// Parses a skill definition from YAML frontmatter content and creates a
@@ -106,7 +108,7 @@ fn parse_skill_from_content(
     _ => None
   }
   let allowed_tools : Array[String] = match meta.get("allowed-tools") {
-    Some(String(s)) => s.split(" ").map(tool => tool.to_string()).collect()
+    Some(String(s)) => s.split(" ").map(tool => tool.to_owned()).collect()
     Some(s) =>
       @json.from_json(s) catch {
         _ =>
@@ -127,3 +129,9 @@ fn parse_skill_from_content(
     location,
   }
 }
+
+///|
+pub extend Skill with @moonbitlang/core/debug.Debug::{to_repr}
+
+///|
+pub extend Skill with ToJson::{to_json}

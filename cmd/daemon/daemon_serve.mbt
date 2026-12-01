@@ -12,6 +12,11 @@
 /// - POST /v1/task       → `create_task`
 /// - GET  /v1/task/{id}  → `get_task`
 /// - ANY  /v1/task/{id}/... → `forward_to_task`
+/// - GET  /v1/auth/status → `get_auth_status`
+/// - POST /v1/auth/codex/start → `start_codex_auth` (callback on port 1455)
+/// - POST /v1/auth/codex/logout → `logout_codex`
+/// - POST /v1/auth/copilot/start → `start_copilot_auth`
+/// - POST /v1/auth/copilot/logout → `logout_copilot`
 /// - POST /v1/shutdown   → graceful shutdown response then stop server
 /// - POST /v1/moonbit/publish → `publish_moonbit_module`
 /// - GET  /{file}        → `serve_static_file`
@@ -21,15 +26,15 @@ pub async fn Daemon::serve(self : Daemon) -> Unit {
     self.httpx.serve(
       @httpx.cors((r, w) => {
         let paths = r.path.split("/").collect()
-        println("[INFO] (Daemon) Received request: \{r.method_} \{r.path}")
-        println("[INFO] (Daemon) Handling request paths: \{paths}")
+        logger.info("Received request: \{r.method_} \{r.path}")
+        logger.info("Handling request paths: " + @debug.to_string(paths))
         try {
           match (r.method_, paths) {
             (Options, _) => w.write_header(204)
             // GET /
             (Get, ["", ""]) => {
               let index_html = html_read_file(
-                @pathx.join(self.serve, "index.html"),
+                Path::join(self.serve, "index.html").to_string(),
               )
               w.header().set("Content-Type", "text/html")
               w.write_header(200)
@@ -45,18 +50,26 @@ pub async fn Daemon::serve(self : Daemon) -> Unit {
               self.get_task_events(id~, w)
             (method_, ["", "v1", "task", id, .. paths]) =>
               self.forward_to_task(method_~, group~, id~, paths~, r, w)
+            // Auth endpoints
+            (Get, ["", "v1", "auth", "status"]) => self.get_auth_status(w)
+            (Post, ["", "v1", "auth", "codex", "start"]) =>
+              self.start_codex_auth(group~, r, w)
+            (Post, ["", "v1", "auth", "codex", "logout"]) =>
+              self.logout_codex(w)
+            (Post, ["", "v1", "auth", "copilot", "start"]) =>
+              self.start_copilot_auth(group~, r, w)
+            (Post, ["", "v1", "auth", "copilot", "logout"]) =>
+              self.logout_copilot(w)
             (Post, ["", "v1", "shutdown"]) => {
               w.header().set("Content-Type", "application/json")
               w.write_header(200)
-              let response : Json = {}
+              let response : Json = Json::empty_object()
               w.write(response.stringify())
               w.flush()
               // We need to close the writer before shutting down to ensure the
               w.close()
               group.return_immediately(())
             }
-            (Post, ["", "v1", "moonbit", "publish"]) =>
-              publish_moonbit_module(r, w)
             (Get, ["", .. file]) =>
               serve_static_file(w, serve=self.serve, path=file.join("/"))
             _ =>

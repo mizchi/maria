@@ -21,11 +21,12 @@ let schema : @tool.JsonSchema = {
 }
 
 ///|
+#derive(FromJson, ToJson)
 priv struct Input {
   path : String
   replace : String
   search : String?
-} derive(FromJson, ToJson)
+}
 
 ///|
 test "Input FromJson/ToJson" {
@@ -35,10 +36,10 @@ test "Input FromJson/ToJson" {
   ]
   fn round_trip(x : Json) raise {
     let input : Input = @json.from_json(x)
-    input.to_json()
+    ToJson::to_json(input)
   }
 
-  @json.inspect(json_input.map(round_trip), content=[
+  json_inspect(json_input.map(round_trip), content=[
     { "path": "example.txt", "replace": "new content", "search": "old content" },
     { "path": "example.txt", "replace": "new content" },
   ])

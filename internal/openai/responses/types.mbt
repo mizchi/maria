@@ -5,6 +5,7 @@
 /// request/stream item wire types.
 
 ///|
+#derive(Debug)
 pub struct ResponsesRequest {
   model : String
   input : Array[ResponseInputItem]
@@ -13,18 +14,19 @@ pub struct ResponsesRequest {
   tool_choice : String
   stream : Bool?
   store : Bool?
-} derive(Show)
+}
 
 ///|
 /// This is the minimal subset of Responses API content we currently need.
+#derive(Debug)
 pub(all) enum ContentType {
   InputText
   OutputText
   Text
-} derive(Show)
+}
 
 ///|
-pub impl ToJson for ContentType with to_json(self : ContentType) -> Json {
+pub impl ToJson for ContentType with fn to_json(self : ContentType) -> Json {
   match self {
     InputText => "input_text"
     OutputText => "output_text"
@@ -33,7 +35,7 @@ pub impl ToJson for ContentType with to_json(self : ContentType) -> Json {
 }
 
 ///|
-pub impl @json.FromJson for ContentType with from_json(
+pub impl @json.FromJson for ContentType with fn from_json(
   json : Json,
   path : @json.JsonPath,
 ) -> ContentType raise @json.JsonDecodeError {
@@ -50,23 +52,24 @@ pub impl @json.FromJson for ContentType with from_json(
 }
 
 ///|
+#derive(Debug)
 pub struct ContentPart {
   type_ : ContentType
   text : String
-} derive(Show)
-
-///|
-pub fn ContentPart::new(type_~ : ContentType, text~ : String) -> ContentPart {
-  { type_, text }
 }
 
 ///|
-pub impl ToJson for ContentPart with to_json(self : ContentPart) -> Json {
+pub fn ContentPart::new(type_~ : ContentType, text~ : String) -> ContentPart {
+  { type_, text, }
+}
+
+///|
+pub impl ToJson for ContentPart with fn to_json(self : ContentPart) -> Json {
   { "type": self.type_, "text": self.text }
 }
 
 ///|
-pub impl @json.FromJson for ContentPart with from_json(
+pub impl @json.FromJson for ContentPart with fn from_json(
   json : Json,
   path : @json.JsonPath,
 ) -> ContentPart raise @json.JsonDecodeError {
@@ -83,7 +86,7 @@ pub impl @json.FromJson for ContentPart with from_json(
       raise @json.JsonDecodeError((path, "ContentPart: 'text' must be string"))
     None => raise @json.JsonDecodeError((path, "ContentPart: missing 'text'"))
   }
-  { type_, text }
+  { type_, text, }
 }
 
 ///|
@@ -91,44 +94,45 @@ pub fn ResponsesRequest::new(
   model~ : String,
   input~ : Array[ResponseInputItem],
   instructions~ : String,
-  tools? : Array[Json] = [],
-  tool_choice? : String = "auto",
+  tools~ : Array[Json] = [],
+  tool_choice~ : String = "auto",
   stream? : Bool,
   store? : Bool,
 ) -> ResponsesRequest {
-  { model, input, instructions, tools, tool_choice, stream, store }
+  { model, input, instructions, tools, tool_choice, stream, store, }
 }
 
 ///|
-pub impl ToJson for ResponsesRequest with to_json(self : ResponsesRequest) -> Json {
+pub impl ToJson for ResponsesRequest with fn to_json(self : ResponsesRequest) -> Json {
   let obj = {
-    "model": self.model.to_json(),
-    "input": self.input.to_json(),
-    "instructions": self.instructions.to_json(),
-    "tools": self.tools.to_json(),
-    "tool_choice": self.tool_choice.to_json(),
+    "model": Json(self.model),
+    "input": Json(self.input),
+    "instructions": Json(self.instructions),
+    "tools": Json(self.tools),
+    "tool_choice": Json(self.tool_choice),
   }
   if self.stream is Some(v) {
-    obj["stream"] = v.to_json()
+    obj["stream"] = Json(v)
   }
   if self.store is Some(v) {
-    obj["store"] = v.to_json()
+    obj["store"] = Json(v)
   }
   Json::object(obj)
 }
 
 ///|
+#derive(Debug)
 pub(all) enum ResponseInputItem {
   Message(role~ : String, content~ : Array[ContentPart])
   FunctionCall(call_id~ : String, name~ : String, arguments~ : String)
   FunctionCallOutput(call_id~ : String, output~ : String)
-} derive(Show)
+}
 
 ///|
-pub impl ToJson for ResponseInputItem with to_json(self : ResponseInputItem) -> Json {
+pub impl ToJson for ResponseInputItem with fn to_json(self : ResponseInputItem) -> Json {
   match self {
     Message(role~, content~) =>
-      { "type": "message", "role": role, "content": content.to_json() }
+      { "type": "message", "role": role, "content": Json(content) }
     FunctionCall(call_id~, name~, arguments~) =>
       {
         "type": "function_call",
@@ -142,13 +146,14 @@ pub impl ToJson for ResponseInputItem with to_json(self : ResponseInputItem) -> 
 }
 
 ///|
+#derive(Debug)
 pub(all) enum ResponseItem {
   Message(role~ : String, content~ : Array[ContentPart])
   FunctionCall(call_id~ : String, name~ : String, arguments~ : String)
-} derive(Show)
+}
 
 ///|
-pub impl @json.FromJson for ResponseItem with from_json(
+pub impl @json.FromJson for ResponseItem with fn from_json(
   json : Json,
   path : @json.JsonPath,
 ) -> ResponseItem raise @json.JsonDecodeError {
@@ -215,3 +220,39 @@ pub fn function_call_output(
 ) -> ResponseInputItem {
   FunctionCallOutput(call_id~, output~)
 }
+
+///|
+pub extend ResponsesRequest with @moonbitlang/core/debug.Debug::{to_repr}
+
+///|
+pub extend ContentType with @moonbitlang/core/debug.Debug::{to_repr}
+
+///|
+pub extend ContentType with ToJson::{to_json}
+
+///|
+pub extend ContentType with @moonbitlang/core/json.FromJson::{from_json}
+
+///|
+pub extend ContentPart with @moonbitlang/core/debug.Debug::{to_repr}
+
+///|
+pub extend ContentPart with ToJson::{to_json}
+
+///|
+pub extend ContentPart with @moonbitlang/core/json.FromJson::{from_json}
+
+///|
+pub extend ResponsesRequest with ToJson::{to_json}
+
+///|
+pub extend ResponseInputItem with @moonbitlang/core/debug.Debug::{to_repr}
+
+///|
+pub extend ResponseInputItem with ToJson::{to_json}
+
+///|
+pub extend ResponseItem with @moonbitlang/core/debug.Debug::{to_repr}
+
+///|
+pub extend ResponseItem with @moonbitlang/core/json.FromJson::{from_json}

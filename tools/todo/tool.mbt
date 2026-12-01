@@ -1,11 +1,17 @@
 ///|
+#derive(ToJson, FromJson)
 enum TodoResult {
   Read(TodoReadResult)
   Write(TodoWriteResult)
-} derive(ToJson, FromJson)
+}
 
 ///|
-pub impl Show for TodoResult with output(self : TodoResult, logger : &Logger) -> Unit {
+impl @tool.ToolOutput for TodoResult with fn to_message(self) {
+  @ai.tool_message(content=self.to_string(), tool_call_id="")
+}
+
+///|
+pub impl Show for TodoResult with fn output(self : TodoResult, logger : &Logger) -> Unit {
   match self {
     Read(result) => result.output(logger)
     Write(result) => result.output(logger)
@@ -14,12 +20,13 @@ pub impl Show for TodoResult with output(self : TodoResult, logger : &Logger) ->
 
 ///|
 /// TodoReadResult
+#derive(ToJson, FromJson)
 priv struct TodoReadResult {
   todos : ArrayView[Item]
-} derive(ToJson, FromJson)
+}
 
 ///|
-impl Show for TodoReadResult with output(
+impl Show for TodoReadResult with fn output(
   self : TodoReadResult,
   logger : &Logger,
 ) -> Unit {
@@ -59,28 +66,27 @@ impl Show for TodoReadResult with output(
 }
 
 ///|
-pub fn new_tool(list : Todo) -> @tool.Tool[TodoResult] {
+pub fn new_tool(list : Todo) -> @tool.Tool {
   @tool.new(
     description="Request to manage the todo list for the session. This tool helps you track progress, organize complex tasks, and understand the current status of ongoing work. Use this tool proactively to stay aware of task progress and demonstrate thoroughness.",
     name="todo",
     schema=todo_schema,
-    async fn(args) -> @tool.ToolResult[TodoResult] noraise {
-      list.execute_todo(args)
-    },
+    async fn(args) -> @tool.ToolResult noraise { list.execute_todo(args) },
   )
 }
 
 ///|
 /// TodoWriteResult
+#derive(ToJson, FromJson)
 priv struct TodoWriteResult {
   todos : ArrayView[Item]
   message : String
   updated_todos : ArrayView[Item]
   is_new_creation : Bool
-} derive(ToJson, FromJson)
+}
 
 ///|
-impl Show for TodoWriteResult with output(
+impl Show for TodoWriteResult with fn output(
   self : TodoWriteResult,
   logger : &Logger,
 ) -> Unit {
@@ -131,6 +137,7 @@ impl Show for TodoWriteResult with output(
 }
 
 ///|
+#derive(Debug, ToJson)
 priv enum Action {
   Read
   Create
@@ -138,10 +145,11 @@ priv enum Action {
   Update
   MarkProgress
   MarkCompleted
-} derive(Show, ToJson)
+}
 
 ///|
 /// Parsed arguments from JSON input for todo operations
+#derive(Debug, ToJson)
 struct TodoArgs {
   action : Action
   content : String?
@@ -149,13 +157,14 @@ struct TodoArgs {
   priority : Priority
   status : Status
   notes : String?
-} derive(Show, ToJson)
+}
 
 ///|
 /// Parse error type for todo arguments
+#derive(Debug)
 suberror TodoArgsError {
   TodoArgsError(String)
-} derive(Show)
+}
 
 ///|
 /// Parse JSON arguments into TodoArgs
@@ -194,7 +203,9 @@ pub fn parse_todo_args(args : Json) -> TodoArgs raise TodoArgsError {
         "low" => Low
         _ =>
           raise TodoArgsError(
-            "Error: Invalid priority '\{p}'. Must be 'high', 'medium', or 'low'.",
+            "Error: Invalid priority '" +
+            @debug.to_string(p) +
+            "'. Must be 'high', 'medium', or 'low'.",
           )
       }
     _ => Medium
@@ -207,7 +218,9 @@ pub fn parse_todo_args(args : Json) -> TodoArgs raise TodoArgsError {
         "completed" => Completed
         _ =>
           raise TodoArgsError(
-            "Error: Invalid status '\{s}'. Must be 'pending', 'in_progress', or 'completed'.",
+            "Error: Invalid status '" +
+            @debug.to_string(s) +
+            "'. Must be 'pending', 'in_progress', or 'completed'.",
           )
       }
     _ => Pending
@@ -216,39 +229,38 @@ pub fn parse_todo_args(args : Json) -> TodoArgs raise TodoArgsError {
     { "notes": String(n), .. } => Some(n)
     _ => None
   }
-  { action, content, task_id, priority, status, notes }
+  { action, content, task_id, priority, status, notes, }
 }
 
 ///|
 async fn Todo::execute_todo(
   self : Todo,
   args : Json,
-) -> @tool.ToolResult[TodoResult] noraise {
+) -> @tool.ToolResult noraise {
   let todo_args = parse_todo_args(args) catch {
-    TodoArgsError(msg) => return @tool.error(msg)
+    TodoArgsError(msg) => return @tool.failed(msg)
   }
   self.load() catch {
-    error =>
-      return @tool.error("Error loading existing todo list: \{error}", error~)
+    error => return @tool.failed("Error loading existing todo list: \{error}")
   }
   // Handle read action
   if todo_args.action is Read {
-    return @tool.ok(TodoResult::Read({ todos: self.todos() }))
+    return @tool.success(TodoResult::Read({ todos: self.todos(), }))
   }
-  let { action, content, task_id, priority, status, notes } = todo_args
+  let { action, content, task_id, priority, status, notes, } = todo_args
   match action {
     Read => abort("unreachable") // Already handled above
     Create =>
       match content {
         None =>
-          return @tool.error("Error: Content is required for creating todos.")
+          return @tool.failed("Error: Content is required for creating todos.")
         Some(content) => {
           // Clear existing todos and create new ones
           self.parse(content, priority~, notes?)
           try {
             self.save()
             let todos = self.todos()
-            return @tool.ok(
+            return @tool.success(
               TodoResult::Write({
                 todos,
                 message: "Created \{todos.length()} new todo items",
@@ -257,19 +269,18 @@ async fn Todo::execute_todo(
               }),
             )
           } catch {
-            error =>
-              return @tool.error("Failed to save todo list: \{error}", error~)
+            error => return @tool.failed("Failed to save todo list: \{error}")
           }
         }
       }
     AddTask => {
       guard content is Some(content) else {
-        return @tool.error("Error: Content is required for adding a task.")
+        return @tool.failed("Error: Content is required for adding a task.")
       }
       let item = self.add_task(content, status~, priority~, notes~)
       try {
         self.save()
-        return @tool.ok(
+        return @tool.success(
           TodoResult::Write({
             todos: self.todos().map(t => t),
             message: "Added new task: \{item.content}",
@@ -278,15 +289,15 @@ async fn Todo::execute_todo(
           }),
         )
       } catch {
-        error => return @tool.error("Failed to save new task: \{error}", error~)
+        error => return @tool.failed("Failed to save new task: \{error}")
       }
     }
     Update | MarkProgress | MarkCompleted => {
       guard task_id is Some(task_id) else {
-        return @tool.error("Error: Task ID is required for update operations.")
+        return @tool.failed("Error: Task ID is required for update operations.")
       }
       guard self.find(task_id) is Some(task_index) else {
-        return @tool.error("Error: Task with ID '\{task_id}' not found.")
+        return @tool.failed("Error: Task with ID '\{task_id}' not found.")
       }
       let todo = self.get(task_index)
       // Apply specific action
@@ -326,7 +337,7 @@ async fn Todo::execute_todo(
       }
       try {
         self.save()
-        @tool.ok(
+        @tool.success(
           TodoResult::Write({
             todos: self.todos(),
             message: action_message,
@@ -335,9 +346,32 @@ async fn Todo::execute_todo(
           }),
         )
       } catch {
-        error =>
-          return @tool.error("Failed to save task update: \{error}", error~)
+        error => return @tool.failed("Failed to save task update: \{error}")
       }
     }
   }
 }
+
+///|
+pub extend TodoResult with ToJson::{to_json}
+
+///|
+pub extend TodoResult with @moonbitlang/core/json.FromJson::{from_json}
+
+///|
+pub extend TodoResult with Show::{to_string, output}
+
+///|
+pub extend TodoArgs with @moonbitlang/core/debug.Debug::{to_repr}
+
+///|
+pub extend TodoArgs with ToJson::{to_json}
+
+///|
+pub extend TodoArgsError with @moonbitlang/core/debug.Debug::{to_repr}
+
+///|
+extend TodoReadResult with Show::{output}
+
+///|
+extend TodoWriteResult with Show::{output}

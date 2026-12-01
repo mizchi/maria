@@ -1,0 +1,24 @@
+import {
+  "moonbitlang/async/process",
+  "moonbitlang/maria/internal/errno",
+  "moonbitlang/async/aqueue",
+  "moonbitlang/async",
+  "moonbitlang/maria/clock",
+  "moonbitlang/core/encoding/utf8" @encoding/utf8,
+}
+
+import {
+  "moonbitlang/maria/internal/mock",
+} for "test"
+
+options(
+  "native-stub": [ "spawn.c" ],
+)
+
+import {
+  "moonbitlang/core/json",
+} for "test"
+
+import {
+  "moonbitlang/core/test",
+} for "test"

@@ -1,0 +1,18 @@
+import {
+  "moonbitlang/maria/ai",
+  "moonbitlang/maria/tool",
+  "moonbitlang/x/path",
+  "moonbitlang/maria/internal/fsx",
+  "moonbitlang/async/os_error",
+  "moonbitlang/core/json",
+}
+
+import {
+  "moonbitlang/async",
+  "moonbitlang/maria/internal/mock",
+  "moonbitlang/async/fs",
+} for "test"
+
+import {
+  "moonbitlang/core/test",
+} for "test"

@@ -1,16 +1,16 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "moonbitlang/maria/internal/openrouter"
 
-import(
-  "moonbitlang/async/http"
-  "moonbitlang/async/io"
-  "moonbitlang/core/json"
-)
+import {
+  "moonbitlang/async/http",
+  "moonbitlang/async/io",
+  "moonbitlang/core/json",
+}
 
 // Values
 pub async fn get_models(api_key~ : StringView) -> Array[Model]
 
-pub async fn get_models_count(api_key~ : StringView) -> Int
+pub async fn get_models_count(api_key~ : StringView) -> Int32
 
 // Errors
 pub suberror InvalidResponse {
@@ -18,31 +18,36 @@ pub suberror InvalidResponse {
 }
 
 // Types and methods
+#derive(@json.ToJson)
 pub struct Architecture {
   input_modalities : Array[String]
   output_modalities : Array[String]
   tokenizer : String
   instruct_type : String?
 }
-pub impl ToJson for Architecture
+pub fn Architecture::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn Architecture::to_json(Self) -> @json.Json
 pub impl @json.FromJson for Architecture
 
+#derive(@json.ToJson)
 pub struct Model {
   id : String
   canonical_slug : String
   name : String
   created : Int64
   description : String
-  context_length : Int
+  context_length : Int32
   architecture : Architecture
   pricing : Pricing
   top_provider : TopProvider
-  per_request_limits : Json?
+  per_request_limits : @json.Json?
   supported_parameters : Array[String]
 }
-pub impl ToJson for Model
+pub fn Model::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn Model::to_json(Self) -> @json.Json
 pub impl @json.FromJson for Model
 
+#derive(@json.ToJson)
 pub struct Pricing {
   prompt : String
   completion : String
@@ -53,18 +58,20 @@ pub struct Pricing {
   input_cache_read : String?
   input_cache_write : String?
 }
-pub impl ToJson for Pricing
+pub fn Pricing::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn Pricing::to_json(Self) -> @json.Json
 pub impl @json.FromJson for Pricing
 
+#derive(@json.ToJson)
 pub struct TopProvider {
-  context_length : Int?
-  max_completion_tokens : Int?
+  context_length : Int32?
+  max_completion_tokens : Int32?
   is_moderated : Bool
 }
-pub impl ToJson for TopProvider
+pub fn TopProvider::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn TopProvider::to_json(Self) -> @json.Json
 pub impl @json.FromJson for TopProvider
 
 // Type aliases
 
 // Traits
-

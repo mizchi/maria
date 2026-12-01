@@ -1,4 +1,15 @@
 ///|
+priv struct LineNumberState {
+  original_start : Int32
+  mut original_line : Int32
+  original_count : Int32
+  modified_start : Int32
+  mut modified_line : Int32
+  modified_count : Int32
+  mut marker : Char
+}
+
+///|
 /// Adds line numbers to unified diff output, displaying both original and
 /// modified line numbers side by side. This function should only be used for
 /// displaying diffs for human consumption. It is not sure if the output can be
@@ -15,18 +26,9 @@
 /// Throws an error if the diff text contains malformed hunk headers that cannot
 /// be parsed.
 fn add_line_number_to_diff(diff_text : String) -> String raise {
-  struct State {
-    original_start : Int
-    mut original_line : Int
-    original_count : Int
-    modified_start : Int
-    mut modified_line : Int
-    modified_count : Int
-    mut marker : Char
-  }
   let lines = diff_text.split("\n")
-  let mut last_state : State? = None
-  let mut state : State? = None
+  let mut last_state : LineNumberState? = None
+  let mut state : LineNumberState? = None
   let numbered_lines = []
   for line in lines {
     if state is Some(s) {
@@ -85,7 +87,7 @@ fn add_line_number_to_diff(diff_text : String) -> String raise {
             "\{state.marker} \{original_line_number} \{modified_line_number} \\\{line}",
           )
         }
-        line => numbered_lines.push(line.to_string())
+        line => numbered_lines.push(line.to_owned())
       }
     } else if last_state is Some(state) && line is ['\\', .. line] {
       let number_width = @cmp.maximum(
@@ -98,23 +100,23 @@ fn add_line_number_to_diff(diff_text : String) -> String raise {
         "\{state.marker} \{original_line_number} \{modified_line_number} \\\{line}",
       )
     } else {
-      lexmatch line {
+      lexmatch line with longest {
         (
-          "@@[[:space:]]+-"
-          ("[[:digit:]]+" as os)
-          ","
-          ("[[:digit:]]+" as oc)
-          "[[:space:]]+\+"
-          ("[[:digit:]]+" as ms)
-          ","
-          ("[[:digit:]]+" as mc)
-          "[[:space:]]+@@",
-          _
+          re"^@@[[:space:]]+-" +
+          (re"[[:digit:]]+" as os) +
+          re"," +
+          (re"[[:digit:]]+" as oc) +
+          re"[[:space:]]+\+" +
+          (re"[[:digit:]]+" as ms) +
+          re"," +
+          (re"[[:digit:]]+" as mc) +
+          re"[[:space:]]+@@",
+          after=_,
         ) => {
-          let original_start = @strconv.parse_int(os)
-          let original_count = @strconv.parse_int(oc)
-          let modified_start = @strconv.parse_int(ms)
-          let modified_count = @strconv.parse_int(mc)
+          let original_start = @string.parse_int(os)
+          let original_count = @string.parse_int(oc)
+          let modified_start = @string.parse_int(ms)
+          let modified_count = @string.parse_int(mc)
           state = Some({
             original_start,
             original_line: original_start,
@@ -124,9 +126,9 @@ fn add_line_number_to_diff(diff_text : String) -> String raise {
             modified_count,
             marker: ' ',
           })
-          numbered_lines.push(line.to_string())
+          numbered_lines.push(line.to_owned())
         }
-        line => numbered_lines.push(line.to_string())
+        _ => numbered_lines.push(line.to_owned())
       }
     }
   }

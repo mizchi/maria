@@ -1,42 +1,67 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "moonbitlang/maria/oauth/copilot"
 
-import(
-  "moonbitlang/core/json"
-)
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
 
 // Values
+pub async fn credentials_exist() -> Bool
+
+pub async fn delete_credentials() -> Unit
+
+pub async fn get_copilot_token(String) -> CopilotTokenResponse
+
 pub async fn get_valid_credentials() -> Credentials
 
 pub async fn load_credentials() -> Credentials
 
+pub async fn poll_for_access_token(String, Int32, Int32) -> String
+
 pub async fn refresh_and_save_credentials() -> Credentials
+
+pub async fn request_device_code() -> DeviceCodeResponse
+
+pub async fn save_credentials(Credentials) -> Unit
 
 pub async fn start_oauth_flow() -> Credentials
 
 // Errors
 
 // Types and methods
+#derive(@debug.Debug)
 type AccessTokenResponse
-pub impl Show for AccessTokenResponse
+pub fn AccessTokenResponse::to_repr(Self) -> @debug.Repr
 
-type CopilotTokenResponse
-pub impl Show for CopilotTokenResponse
+#derive(@debug.Debug)
+pub struct CopilotTokenResponse {
+  token : String
+  expires_at : Int64
+}
+pub fn CopilotTokenResponse::to_repr(Self) -> @debug.Repr
 
-pub struct Credentials {
+#derive(@debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct Credentials {
   github_token : String
   copilot_token : String
   copilot_token_expires_at : Int64
 }
+pub fn Credentials::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn Credentials::is_token_valid(Self, Int64) -> Bool
-pub impl Show for Credentials
-pub impl ToJson for Credentials
-pub impl @json.FromJson for Credentials
+pub fn Credentials::to_json(Self) -> @json.Json
+pub fn Credentials::to_repr(Self) -> @debug.Repr
 
-type DeviceCodeResponse
-pub impl Show for DeviceCodeResponse
+#derive(@debug.Debug)
+pub struct DeviceCodeResponse {
+  device_code : String
+  user_code : String
+  verification_uri : String
+  expires_in : Int32
+  interval : Int32
+}
+pub fn DeviceCodeResponse::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 
 // Traits
-

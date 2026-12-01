@@ -1,0 +1,28 @@
+import {
+  "moonbitlang/async/fs",
+  "moonbitlang/x/path",
+  "moonbitlang/maria/internal/errno",
+  "moonbitlang/maria/internal/os",
+  "moonbitlang/async/os_error",
+  "moonbitlang/core/encoding/utf8" @encoding/utf8,
+}
+
+import {
+  "moonbitlang/async",
+  "moonbitlang/maria/internal/mock",
+  "moonbitlang/maria/internal/spawn",
+  "moonbitlang/async/process",
+  "moonbitlang/maria/internal/signal",
+} for "test"
+
+options(
+  "native-stub": [ "stat.c", "mkdtemp.c", "readlink.c", "lock.c", "truncate.c" ],
+)
+
+import {
+  "moonbitlang/core/debug",
+}
+
+import {
+  "moonbitlang/core/test",
+} for "test"

@@ -1,7 +1,11 @@
 ///|
+using @path {type Path}
+
+///|
+#derive(Debug)
 pub(all) suberror ApplyError {
   ApplyError(String)
-} derive(Show)
+}
 
 ///|
 pub async fn apply_hunks(
@@ -25,8 +29,8 @@ async fn apply_one_hunk(
   match hunk {
     AddFile(path~, contents~) => {
       let full_path = resolve_path(cwd, path)
-      let parent = @pathx.dirname(full_path)
-      if not(parent.is_empty()) {
+      let parent = Path::dirname(full_path).to_string()
+      if !parent.is_empty() {
         @fsx.make_directory(parent, recursive=true, exists_ok=true) catch {
           err =>
             raise ApplyError("Failed to create directory \{parent}: \{err}")
@@ -55,8 +59,8 @@ async fn apply_one_hunk(
         None => full_path
       }
       if move_path is Some(_) {
-        let parent = @pathx.dirname(dest_path)
-        if not(parent.is_empty()) {
+        let parent = Path::dirname(dest_path).to_string()
+        if !parent.is_empty() {
           @fsx.make_directory(parent, recursive=true, exists_ok=true) catch {
             err =>
               raise ApplyError("Failed to create directory \{parent}: \{err}")
@@ -87,13 +91,12 @@ fn apply_chunks(
 ) -> String raise ApplyError {
   let lines : Array[String] = original
     .split("\n")
-    .map(fn(sv) { sv.to_string() })
+    .map(fn(sv) { sv.to_owned() })
     .collect()
   if lines.length() > 0 && lines[lines.length() - 1].is_empty() {
     let _ = lines.pop()
-
   }
-  let replacements : Array[(Int, Int, Array[String])] = []
+  let replacements : Array[(Int32, Int32, Array[String])] = []
   let mut line_index = 0
   for chunk in chunks {
     if chunk.change_context is Some(ctx) {
@@ -139,21 +142,24 @@ fn apply_chunks(
     for _ in 0..<old_len {
       if start_idx < lines.length() {
         let _ = lines.remove(start_idx)
-
       }
     }
     for j, new_line in new_segment {
       lines.insert(start_idx + j, new_line)
     }
   }
-  if lines.length() == 0 || not(lines[lines.length() - 1].is_empty()) {
+  if lines.length() == 0 || !lines[lines.length() - 1].is_empty() {
     lines.push("")
   }
   lines.join("\n")
 }
 
 ///|
-fn seek_line(lines : ArrayView[String], target : String, start : Int) -> Int? {
+fn seek_line(
+  lines : ArrayView[String],
+  target : String,
+  start : Int32,
+) -> Int32? {
   for i in start..<lines.length() {
     if lines[i].contains(target) {
       return Some(i)
@@ -166,9 +172,9 @@ fn seek_line(lines : ArrayView[String], target : String, start : Int) -> Int? {
 fn seek_sequence(
   lines : ArrayView[String],
   pattern : ArrayView[String],
-  start : Int,
+  start : Int32,
   is_eof : Bool,
-) -> Int? {
+) -> Int32? {
   if pattern.length() == 0 {
     return Some(start)
   }
@@ -194,7 +200,7 @@ fn seek_sequence(
 fn matches_at(
   lines : ArrayView[String],
   pattern : ArrayView[String],
-  pos : Int,
+  pos : Int32,
 ) -> Bool {
   if pos + pattern.length() > lines.length() {
     return false
@@ -211,13 +217,13 @@ fn matches_at(
 fn matches_at_fuzzy(
   lines : ArrayView[String],
   pattern : ArrayView[String],
-  pos : Int,
+  pos : Int32,
 ) -> Bool {
   if pos + pattern.length() > lines.length() {
     return false
   }
   for j in 0..<pattern.length() {
-    if not(fuzzy_equals(lines[pos + j], pattern[j])) {
+    if !fuzzy_equals(lines[pos + j], pattern[j]) {
       return false
     }
   }
@@ -234,7 +240,7 @@ fn fuzzy_equals(a : String, b : String) -> Bool {
 
 ///|
 fn normalize_punctuation(s : String) -> String {
-  let result = StringBuilder::new()
+  let result = StringBuilder()
   for c in s {
     let normalized = match c {
       '\u{2013}' | '\u{2014}' | '\u{2011}' => '-' // en-dash, em-dash, non-breaking hyphen
@@ -250,9 +256,12 @@ fn normalize_punctuation(s : String) -> String {
 
 ///|
 fn resolve_path(cwd : String, path : String) -> String {
-  if @pathx.is_absolute(path) {
+  if Path::is_absolute(path) {
     path
   } else {
-    @pathx.join(cwd, path)
+    Path::join(cwd, path).to_string()
   }
 }
+
+///|
+pub extend ApplyError with @moonbitlang/core/debug.Debug::{to_repr}

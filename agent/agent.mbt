@@ -6,7 +6,7 @@ pub struct QueuedMessage {
 }
 
 ///|
-pub impl ToJson for QueuedMessage with to_json(self : QueuedMessage) -> Json {
+pub impl ToJson for QueuedMessage with fn to_json(self : QueuedMessage) -> Json {
   {
     "id": self.id.to_string(),
     "message": self.message.to_openai().to_json(),
@@ -15,7 +15,7 @@ pub impl ToJson for QueuedMessage with to_json(self : QueuedMessage) -> Json {
 }
 
 ///|
-pub impl @json.FromJson for QueuedMessage with from_json(
+pub impl @json.FromJson for QueuedMessage with fn from_json(
   json : Json,
   path : @json.JsonPath,
 ) -> QueuedMessage raise @json.JsonDecodeError {
@@ -27,7 +27,7 @@ pub impl @json.FromJson for QueuedMessage with from_json(
   )
   let message = @ai.Message::from_openai(message)
   let web_search : Bool = object.optional("web_search", path~).unwrap_or(false)
-  QueuedMessage::{ id, message, web_search }
+  QueuedMessage::{ id, message, web_search, }
 }
 
 ///|
@@ -76,10 +76,10 @@ priv suberror EmptyChoices
 pub fn Agent::queue_message(
   agent : Agent,
   message : @ai.Message,
-  web_search? : Bool = agent.web_search,
+  web_search~ : Bool = agent.web_search,
 ) -> @uuid.Uuid {
   let id = agent.uuid.v4()
-  agent.pending_queue.push_back(QueuedMessage::{ id, message, web_search })
+  agent.pending_queue.push_back(QueuedMessage::{ id, message, web_search, })
   agent.emit(MessageQueued(id~))
   id
 }
@@ -106,42 +106,55 @@ pub fn Agent::close(_ : Agent) -> Unit {
 /// Prepares messages for an API request by counting tokens, pruning if needed, and applying caching.
 ///
 /// This function performs the following operations:
-/// 1. Counts tokens before pruning to track context size
-/// 2. Emits a `TokenCounted` event for monitoring
-/// 3. Prunes messages if they exceed the safe zone token budget
-/// 4. Counts tokens after pruning to verify we're within budget
-/// 5. Emits a `ContextPruned` event with before/after counts
-/// 6. Applies prompt caching to optimize API performance
+/// 1. Calculates which events need to be pruned to fit within token budget
+/// 2. Emits `Pruned` events for each event to prune (making pruning persistent)
+/// 3. Emits `TokenCounted` and `ContextPruned` events for monitoring
+/// 4. Gets messages from conversation (respecting pruned events)
+/// 5. Applies prompt caching to optimize API performance
 ///
 /// Parameters:
 ///
 /// * `agent` : The agent instance containing token counter and context pruner.
-/// * `messages` : The message array to prepare (modified in place during pruning).
 /// * `tools` : The tools array for the API call (used for token counting).
 ///
-/// Returns the cached messages ready to be sent to the API.
+/// Returns a tuple of (cached_messages, estimated_token_count) ready to be sent to the API.
 async fn Agent::prepare_messages_for_request(
   agent : Agent,
-  messages : Array[@ai.Message],
   tools~ : Array[@tool.ToolDesc],
-) -> Array[@openai.ChatCompletionMessageParam] {
+) -> (Array[@openai.ChatCompletionMessageParam], Int32) {
+  let tools_openai = tools.map(x => x.to_openai())
+
+  // Calculate which events need to be pruned (does not modify conversation)
+  let prune_result = agent.context_pruner.calculate_pruning(
+    agent.history,
+    tools=tools_openai,
+  )
+
+  // Emit TokenCounted event with original token count for monitoring
+  agent.emit(TokenCounted(prune_result.origin_token_count))
+
+  // Emit Pruned events for each event to prune (makes pruning persistent)
+  for event_id in prune_result.pruned_ids {
+    agent.emit(Pruned(id=event_id))
+  }
+
+  // Emit ContextPruned event with before/after token counts
+  agent.emit(
+    ContextPruned(
+      origin_token_count=prune_result.origin_token_count,
+      pruned_token_count=prune_result.pruned_token_count,
+    ),
+  )
+
+  // Get messages from conversation (respects newly emitted Pruned events)
+  let messages = agent.history.messages(include_system=true)
   agent.skills.load_and_apply(messages)
   agent.rules.apply(messages)
-  let messages = messages.map(fn(msg) { msg.to_openai() })
-  let tools = tools.map(x => x.to_openai())
-  // Count tokens before pruning to track context size
-  let origin_token_count = agent.token_counter.count_param(messages~, tools~)
-  // Emit event with original token count for monitoring
-  agent.emit(TokenCounted(origin_token_count))
-  // Prune messages if they exceed the safe zone token budget
-  // This modifies the messages array in place
-  agent.context_pruner.prune_messages(messages, tools~)
-  // Count tokens after pruning to verify we're within budget
-  let pruned_token_count = agent.token_counter.count_param(messages~, tools~)
-  // Emit event with before/after token counts (only logged if pruning occurred)
-  agent.emit(ContextPruned(origin_token_count~, pruned_token_count~))
+  let openai_messages = messages.map(fn(msg) { msg.to_openai() })
+
   // Apply prompt caching to messages to improve API performance
-  @cache.cache_messages(messages)
+  let cached_messages = @cache.cache_messages(openai_messages)
+  (cached_messages, prune_result.pruned_token_count)
 }
 
 ///|
@@ -157,7 +170,7 @@ async fn Agent::prepare_messages_for_request(
 /// * `agent` : The agent instance to poll events for.
 ///
 /// Returns `true` if the conversation should continue, `false` if cancelled.
-async fn Agent::poll_external_events(agent : Agent) -> Bool {
+fn Agent::poll_external_events(agent : Agent) -> Bool {
   let events = agent.external_events.poll()
   for event in events {
     agent.emit(event.desc, id=event.id)
@@ -178,23 +191,6 @@ async fn Agent::poll_external_events(agent : Agent) -> Bool {
             ),
           ),
         )
-      Diagnostics(diagnostics) =>
-        if !diagnostics.is_empty() {
-          let rendered = diagnostics.render(limit=10, context=2, cwd=agent.cwd)
-          agent.input_queue.push(
-            @ai.user_message(
-              content=(
-                $|[IDE Diagnostics Update]
-                $|
-                $|The following issues were detected in the codebase:
-                $|
-                $|\{rendered}
-                $|
-                $|Please review and address these issues if relevant to your current task.
-              ),
-            ),
-          )
-        }
       _ => ()
     }
   }
@@ -260,14 +256,13 @@ pub async fn Agent::start(agent : Agent) -> Unit {
       // Retrieve and clear the message queue
       // staged contains messages that need to be sent in this call
       // Build the complete message array for the API call
-      // Start with conversation history, then append any queued messages
-      let messages = agent.history.messages(include_system=true)
-
       // Count tokens, prune if needed, and apply caching
-      let cache_messages = agent.prepare_messages_for_request(messages, tools~)
+      let (cache_messages, estimated_tokens) = agent.prepare_messages_for_request(
+        tools~,
+      )
 
       // Enable web search plugin if configured
-      let extra_body : Map[String, Json] = {}
+      let extra_body : Map[String, Json] = Map([])
       if web_search {
         // We only support web search plugin for OpenRouter models for now.
         //
@@ -302,12 +297,21 @@ pub async fn Agent::start(agent : Agent) -> Unit {
       agent.emit(
         AssistantMessage(
           usage=usage.map(u => @ai.Usage::from_openai(u)),
-          tool_calls=message.tool_calls.map(tc => @ai.ToolCall::from_openai_tool_call(
-            tc,
-          )),
+          tool_calls=message.tool_calls.map(tc => {
+            @ai.ToolCall::from_openai_tool_call(tc)
+          }),
           message.content.unwrap_or(""),
         ),
       )
+
+      // Calibrate token counter based on actual usage from model response
+      if usage is Some(u) {
+        agent.token_counter.calibrate(
+          model_name=agent.model.model_name,
+          estimated_tokens~,
+          actual_tokens=u.prompt_tokens,
+        )
+      }
 
       // Add all staged messages to permanent conversation history
       agent.input_queue = []
@@ -360,7 +364,7 @@ pub async fn new(
   name? : String,
   model : @model.Model,
   uuid? : @uuid.Generator,
-  logger? : @pino.Logger = @pino.logger(
+  logger~ : @pino.Logger = @pino.logger(
     "agent",
     try! @pino.Transport::parse("file:.moonagent/log.jsonl"),
   ),
@@ -368,12 +372,12 @@ pub async fn new(
   user_message? : String,
   home? : StringView,
   cwd~ : StringView,
-  web_search? : Bool = false,
+  web_search~ : Bool = false,
   external_events? : @event.ExternalEventQueue,
   history? : @conversation.Conversation,
 ) -> Agent {
   let home = match home {
-    Some(home) => home.to_string()
+    Some(home) => home.to_owned()
     None => @os.home()
   }
   // FIXME:(upstream) function with error not allowed in optional expression
@@ -382,11 +386,11 @@ pub async fn new(
     None => @uuid.generator(@rand.chacha8())
   }
   let session_manager = @conversation.Manager::new(uuid~, home~)
-  let rules = @rules.Loader::new(cwd.to_string(), logger~)
+  let rules = @rules.Loader::new(cwd.to_owned(), logger~)
   let event_target : @broadcast.Broadcast[@event.Event] = @broadcast.Broadcast::new()
-  event_target.add_listener(event => logger.info("Received event", data={
-    "event": event.to_json(),
-  }))
+  event_target.add_listener(event => {
+    logger.info("Received event", data={ "event": event.to_json() })
+  })
   event_target.put(
     @event.Event::new(id=uuid.v4(), ModelLoaded(name=model.name)),
   )
@@ -400,7 +404,7 @@ pub async fn new(
     None =>
       session_manager.new_conversation(
         name=name.unwrap_or("New Conversation"),
-        cwd=cwd.to_string(),
+        cwd=cwd.to_owned(),
         web_search~,
       )
   }
@@ -408,16 +412,16 @@ pub async fn new(
     Some(queue) => queue
     None => @event.ExternalEventQueue::new()
   }
-  let skills = @skills.Loader::new(cwd=cwd.to_string(), logger~)
+  let skills = @skills.Loader::new(cwd=cwd.to_owned(), logger~)
   let agent = Agent::{
     logger,
     uuid,
     history,
-    cwd: cwd.to_string(),
+    cwd: cwd.to_owned(),
     model,
     tools: {},
     input_queue: [],
-    pending_queue: @deque.Deque::new(),
+    pending_queue: @deque.Deque([]),
     event_target,
     token_counter: @token_counter.Counter::new(logger~),
     context_pruner: @context_pruner.Pruner::new(
@@ -471,7 +475,7 @@ pub async fn load(
   logger? : @pino.Logger,
   home? : StringView,
   user_message? : String,
-  web_search? : Bool = false,
+  web_search~ : Bool = false,
   external_events? : @event.ExternalEventQueue,
 ) -> Agent {
   new(
@@ -509,3 +513,9 @@ pub fn Agent::clear_inputs(self : Agent) -> Array[QueuedMessage] {
 pub fn Agent::id(agent : Agent) -> @uuid.Uuid {
   agent.history.id()
 }
+
+///|
+pub extend QueuedMessage with ToJson::{to_json}
+
+///|
+pub extend QueuedMessage with @moonbitlang/core/json.FromJson::{from_json}

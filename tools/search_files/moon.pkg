@@ -1,0 +1,24 @@
+import {
+  "moonbitlang/maria/ai",
+  "moonbitlang/maria/tool",
+  "moonbitlang/maria/internal/fsx",
+  "moonbitlang/x/path",
+  "moonbitlang/maria/internal/spawn",
+  "moonbitlang/regexp",
+  "moonbitlang/maria/internal/os",
+  "moonbitlang/maria/internal/git",
+  "moonbitlang/core/encoding/utf8" @encoding/utf8,
+  "moonbitlang/core/json",
+}
+
+import {
+  "moonbitlang/async",
+  "moonbitlang/maria/internal/mock",
+  "moonbitlang/maria/file",
+  "moonbitlang/maria/agent",
+  "moonbitlang/maria/tools/replace_in_file",
+} for "test"
+
+import {
+  "moonbitlang/core/test",
+} for "test"

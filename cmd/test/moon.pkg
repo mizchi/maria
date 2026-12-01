@@ -1,0 +1,10 @@
+import {
+  "moonbitlang/maria/internal/os",
+  "moonbitlang/maria/internal/fsx",
+  "moonbitlang/maria/internal/pino",
+  "moonbitlang/maria",
+  "moonbitlang/maria/internal/backtrace",
+  "moonbitlang/maria/model",
+}
+
+pkgtype(kind: "executable")

@@ -1,0 +1,22 @@
+import {
+  "moonbitlang/maria/ai",
+  "moonbitlang/maria/file",
+  "moonbitlang/maria/tool",
+  "moonbitlang/maria/internal/fsx",
+  "moonbitlang/x/path",
+  "moonbitlang/maria/internal/fuzzy",
+  "moonbitlang/async/os_error",
+  "moonbitlang/core/json",
+}
+
+import {
+  "moonbitlang/async",
+  "moonbitlang/maria/tools/read_file",
+  "moonbitlang/maria/internal/mock",
+  "moonbitlang/maria/agent",
+  "moonbitlang/async/fs",
+} for "test"
+
+import {
+  "moonbitlang/core/test",
+} for "test"

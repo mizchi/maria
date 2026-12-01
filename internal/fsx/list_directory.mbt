@@ -1,8 +1,12 @@
 ///|
+using @path {type Path}
+
+///|
 /// Kind of a file-system entry.
 ///
 /// This mirrors `@fs.FileKind` but is serializable and comparable inside
 /// the `fsx` module.
+#derive(Debug, Hash, Eq, Compare, ToJson)
 pub enum FileKind {
   Unknown
   Regular
@@ -12,7 +16,7 @@ pub enum FileKind {
   Pipe
   BlockDevice
   CharDevice
-} derive(Show, Hash, Eq, Compare, ToJson)
+}
 
 ///|
 fn FileKind::of_fs_file_kind(file_kind : @fs.FileKind) -> FileKind {
@@ -34,6 +38,7 @@ fn FileKind::of_fs_file_kind(file_kind : @fs.FileKind) -> FileKind {
 /// - `path` is the full path to the entry.
 /// - `name` is the basename of the entry.
 /// - `kind` describes the file-system kind of the entry.
+#derive(Debug, Hash, Eq, Compare, ToJson)
 pub struct DirectoryEntry {
   /// Full path to the entry.
   path : String
@@ -41,7 +46,7 @@ pub struct DirectoryEntry {
   name : String
   /// File-system kind of the entry.
   kind : FileKind
-} derive(Show, Hash, Eq, Compare, ToJson)
+}
 
 ///|
 /// List all entries in the directory at `path`.
@@ -49,11 +54,11 @@ pub struct DirectoryEntry {
 /// The returned entries are sorted by their derived ordering and include
 /// the full path, basename and file kind for each item.
 pub async fn list_directory(path : StringView) -> Array[DirectoryEntry] {
-  let dir : @fs.Directory = @fs.opendir(path.to_string())
+  let dir : @fs.Directory = @fs.opendir(path.to_owned())
   defer dir.close()
   let entries = []
   for basename in dir.read_all() {
-    let filename = @pathx.join(path, basename)
+    let filename = Path::join(path.to_owned(), basename).to_string()
     let kind = @fs.kind(filename, follow_symlink=false)
     entries.push(DirectoryEntry::{
       path: filename,
@@ -64,3 +69,33 @@ pub async fn list_directory(path : StringView) -> Array[DirectoryEntry] {
   entries.sort()
   entries
 }
+
+///|
+pub extend FileKind with @moonbitlang/core/debug.Debug::{to_repr}
+
+///|
+pub extend FileKind with Hash::{hash, hash_combine}
+
+///|
+pub extend FileKind with Eq::{not_equal, equal}
+
+///|
+pub extend FileKind with Compare::{op_lt, op_le, op_ge, compare, op_gt}
+
+///|
+pub extend FileKind with ToJson::{to_json}
+
+///|
+pub extend DirectoryEntry with @moonbitlang/core/debug.Debug::{to_repr}
+
+///|
+pub extend DirectoryEntry with Hash::{hash, hash_combine}
+
+///|
+pub extend DirectoryEntry with Eq::{not_equal, equal}
+
+///|
+pub extend DirectoryEntry with Compare::{op_lt, op_le, op_ge, compare, op_gt}
+
+///|
+pub extend DirectoryEntry with ToJson::{to_json}

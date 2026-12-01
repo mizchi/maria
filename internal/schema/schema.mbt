@@ -19,7 +19,7 @@ enum Schema {
   Object(
     Map[String, Schema],
     required~ : Array[String]?,
-    additional_properties~ : Bool
+    additional_properties~ : Bool,
   )
   Array(Schema)
   Enum(Array[Json])
@@ -38,7 +38,7 @@ pub fn string() -> Schema {
 ///|
 pub fn object(
   object : Map[String, Schema],
-  additional_properties? : Bool = true,
+  additional_properties~ : Bool = true,
   required? : Array[String],
 ) -> Schema {
   Schema::Object(object, required~, additional_properties~)
@@ -62,7 +62,7 @@ pub fn Schema::to_json(self : Schema) -> Map[String, Json] {
     Schema::Enum(values) => { "enum": Json::array(values) }
     Schema::Array(schema) => { "type": "array", "items": schema }
     Schema::Object(map, required~, additional_properties~) => {
-      let json_object = Map::new()
+      let json_object = Map([])
       for key, value in map {
         json_object[key] = value.to_json()
       }
@@ -73,7 +73,7 @@ pub fn Schema::to_json(self : Schema) -> Map[String, Json] {
       if required is Some(required) {
         result["required"] = Json::array(required.map(Json::string))
       }
-      if not(additional_properties) {
+      if !additional_properties {
         result["additionalProperties"] = false
       }
       result
@@ -82,8 +82,8 @@ pub fn Schema::to_json(self : Schema) -> Map[String, Json] {
 }
 
 ///|
-pub impl ToJson for Schema with to_json(self) {
-  self.to_json().to_json()
+pub impl ToJson for Schema with fn to_json(self) {
+  Json(self.to_json())
 }
 
 ///|
@@ -93,7 +93,7 @@ pub fn Schema::verify(self : Schema, json : Json) -> Bool {
     (Schema::String, String(_)) => true
     (Schema::Enum(values), _) => values.contains(json)
     (Schema::Array(schema), Array(values)) =>
-      values.iter().all(schema.verify(_))
+      values.iter().all(value => schema.verify(value))
     (
       Schema::Object(map, required~, additional_properties=additionalProperties),
       Object(json),
@@ -101,7 +101,7 @@ pub fn Schema::verify(self : Schema, json : Json) -> Bool {
       let required = @sorted_set.from_array(required.unwrap_or([]))
       for key, value in map {
         if json.get(key) is Some(json) {
-          if not(value.verify(json)) {
+          if !value.verify(json) {
             return false
           }
         } else if required.contains(key) {
@@ -109,7 +109,7 @@ pub fn Schema::verify(self : Schema, json : Json) -> Bool {
         }
       }
       for key, _ in json {
-        if not(map.contains(key)) && not(additionalProperties) {
+        if !map.contains(key) && !additionalProperties {
           return false
         }
       }
@@ -121,7 +121,7 @@ pub fn Schema::verify(self : Schema, json : Json) -> Bool {
 
 ///|
 test "to_json" {
-  @json.inspect(
+  json_inspect(
     object({
       "name": object({
         "firstName": string(),
@@ -143,7 +143,7 @@ test "to_json" {
       },
     },
   )
-  @json.inspect(
+  json_inspect(
     object({
       "name": object(
         { "firstName": string(), "lastName": string(), "middleName": string() },

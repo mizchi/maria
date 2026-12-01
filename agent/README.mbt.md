@@ -22,7 +22,7 @@ An `Agent` is an autonomous entity that:
 ```moonbit check
 ///|
 let model : @model.Model = {
-  guard (try? @os.getenv("OPENAI_API_KEY")) is Ok(Some(api_key)) else {
+  guard (try! @os.getenv("OPENAI_API_KEY")) is Some(api_key) else {
     println("OPENAI_API_KEY not set, unable to run tests")
     @os.exit(1)
   }
@@ -63,15 +63,15 @@ let add_numbers_schema : @tool.JsonSchema = @tool.JsonSchema::from_json({
 })
 
 ///|
-let add_numbers_tool : @tool.Tool[String] = @tool.new(
+let add_numbers_tool : @tool.Tool = @tool.new(
   name="add_numbers",
   description="Add two numbers together",
   schema=add_numbers_schema,
   ToolFn(args => {
     guard args is { "a": Number(a, ..), "b": Number(b, ..), .. } else {
-      return @tool.error("Invalid arguments")
+      return @tool.failed("Invalid arguments")
     }
-    @tool.ok("The result of \{a} + \{b} is \{a + b}")
+    @tool.success(({ "result": a + b } : Json))
   }),
 )
 
@@ -118,41 +118,48 @@ listeners to track different aspects of agent behavior:
 ///|
 async test "track-conversation" {
   let agent = @agent.new(model, cwd=@os.cwd())
-  agent.add_listener(event => match event.desc {
-    PreConversation => println("Conversation starting...")
-    PostConversation => println("Conversation complete!")
-    _ => ()
+  agent.add_listener(event => {
+    match event.desc {
+      PreConversation => println("Conversation starting...")
+      PostConversation => println("Conversation complete!")
+      _ => ()
+    }
   })
 }
 
 ///|
 async test "track-tool-calls" {
   let agent = @agent.new(model, cwd=@os.cwd())
-  let tool_calls = Ref::new([])
-  agent.add_listener(event => match event.desc {
-    PreToolCall(tool_call) => {
-      println("Calling tool: \{tool_call.name}")
-      tool_calls.val.push(tool_call.name)
-    }
-    PostToolCall(tool_call, result~, ..) =>
-      match result {
-        Ok(_) => println("Tool \{tool_call.name} succeeded")
-        Err(error) => println("Tool \{tool_call.name} failed: \{error}")
+  let tool_calls = Ref([])
+  agent.add_listener(event => {
+    match event.desc {
+      PreToolCall(tool_call) => {
+        println("Calling tool: \{tool_call.name}")
+        tool_calls.val.push(tool_call.name)
       }
-    _ => ()
+      PostToolCall(tool_call, result~, ..) =>
+        match result {
+          Ok(_) => println("Tool \{tool_call.name} succeeded")
+          Err(error) =>
+            println("Tool \{tool_call.name} failed: " + @debug.to_string(error))
+        }
+      _ => ()
+    }
   })
 }
 
 ///|
 async test "track-token-pruning" {
   let agent = @agent.new(model, cwd=@os.cwd())
-  agent.add_listener(event => match event.desc {
-    TokenCounted(count) => println("Tokens before pruning: \{count}")
-    ContextPruned(origin_token_count~, pruned_token_count~) => {
-      let saved = origin_token_count - pruned_token_count
-      println("Pruned \{saved} tokens")
+  agent.add_listener(event => {
+    match event.desc {
+      TokenCounted(count) => println("Tokens before pruning: \{count}")
+      ContextPruned(origin_token_count~, pruned_token_count~) => {
+        let saved = origin_token_count - pruned_token_count
+        println("Pruned \{saved} tokens")
+      }
+      _ => ()
     }
-    _ => ()
   })
 }
 ```

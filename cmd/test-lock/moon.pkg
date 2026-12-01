@@ -1,0 +1,8 @@
+import {
+  "moonbitlang/maria/internal/fsx",
+  "moonbitlang/maria/internal/os",
+  "moonbitlang/async/fs",
+  "moonbitlang/async/stdio",
+}
+
+pkgtype(kind: "executable")

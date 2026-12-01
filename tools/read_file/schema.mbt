@@ -1,9 +1,10 @@
 ///|
+#derive(FromJson, ToJson)
 priv struct ReadFileInput {
   path : String
-  start_line : Int?
-  end_line : Int?
-} derive(FromJson, ToJson)
+  start_line : Int32?
+  end_line : Int32?
+}
 
 ///|
 /// The schema is derived from the types above

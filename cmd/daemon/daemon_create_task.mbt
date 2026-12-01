@@ -19,7 +19,7 @@ priv struct CreateTaskRequest {
 }
 
 ///|
-impl @json.FromJson for CreateTaskRequest with from_json(
+impl @json.FromJson for CreateTaskRequest with fn from_json(
   json : Json,
   json_path : @json.JsonPath,
 ) -> CreateTaskRequest raise @json.JsonDecodeError {
@@ -61,7 +61,7 @@ impl @json.FromJson for CreateTaskRequest with from_json(
       )
     None => None
   }
-  CreateTaskRequest::{ name, model, message, cwd, web_search }
+  CreateTaskRequest::{ name, model, message, cwd, web_search, }
 }
 
 ///|
@@ -107,7 +107,10 @@ async fn Daemon::create_task(
   // Load model
   guard self.models.get_model(name?=request.model) is Some(model) else {
     raise json_error(404, "Not Found", {
-      "error": { "code": -1, "message": "Model not found: \{request.model}" },
+      "error": {
+        "code": -1,
+        "message": "Model not found: " + @debug.to_string(request.model),
+      },
     })
   }
   // Create temporary working directory if not specified
@@ -143,7 +146,7 @@ async fn Daemon::create_task(
     task
   }
   let message = if request.message is Some(message) {
-    println("[INFO] (Daemon) Write initial messages to task '\{task.id}'...")
+    logger.info("Write initial messages to task '\{task.id}'...")
     Some(
       task.create_message(
         @server.CreateMessageRequest::new(
@@ -157,7 +160,7 @@ async fn Daemon::create_task(
   }
   w.header().set("Content-Type", "application/json")
   w.write_header(201, reason="Created")
-  let response = CreateTaskResponse::{ task, message }
+  let response = CreateTaskResponse::{ task, message, }
   w.write(response.to_json().stringify(indent=2))
 }
 
@@ -175,7 +178,7 @@ priv struct CreateTaskResponse {
 }
 
 ///|
-impl ToJson for CreateTaskResponse with to_json(self : CreateTaskResponse) -> Json {
+impl ToJson for CreateTaskResponse with fn to_json(self : CreateTaskResponse) -> Json {
   let object : Map[String, Json] = { "task": self.task.to_json() }
   if self.message is Some(message) {
     object["message"] = message.to_json()
@@ -205,7 +208,9 @@ impl ToJson for CreateTaskResponse with to_json(self : CreateTaskResponse) -> Js
 /// * 404 Not Found: If the specified `cwd` path does not exist
 async fn check_working_directory(cwd : String?) -> String {
   guard cwd is Some(cwd) else {
-    @fsx.mkdtemp(@pathx.join(@os.tmpdir(), "maria-server-task-XXXXXX")) catch {
+    @fsx.mkdtemp(
+      Path::join(@os.tmpdir(), "maria-server-task-XXXXXX").to_string(),
+    ) catch {
       error =>
         raise json_error(500, "Internal Server Error", {
           "error": {
@@ -221,7 +226,7 @@ async fn check_working_directory(cwd : String?) -> String {
         "error": {
           "code": -1,
           "message": "Failed to check existence of 'cwd' path: \{error}",
-          "metadata": { "cwd": cwd, "error": error.to_json() },
+          "metadata": { "cwd": cwd, "error": ToJson::to_json(error) },
         },
       })
   }
@@ -236,3 +241,6 @@ async fn check_working_directory(cwd : String?) -> String {
   }
   cwd
 }
+
+///|
+extend CreateTaskResponse with ToJson::{to_json}

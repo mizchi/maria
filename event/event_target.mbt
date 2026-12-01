@@ -48,7 +48,7 @@ struct EventTarget {
 /// ```
 pub fn EventTarget::new(
   uuid? : @uuid.Generator,
-  clock? : &@clock.Clock = @clock.epoch,
+  clock~ : &@clock.Clock = @clock.epoch,
 ) -> EventTarget raise {
   let uuid = match uuid {
     None => @uuid.generator(@rand.chacha8())
@@ -57,7 +57,7 @@ pub fn EventTarget::new(
   EventTarget::{
     uuid,
     clock,
-    queue: @aqueue.Queue::new(kind=Unbounded),
+    queue: @aqueue.Queue(kind=Unbounded),
     listeners: [],
   }
 }
@@ -91,11 +91,12 @@ pub fn EventTarget::new(
 pub fn EventTarget::emit(
   self : EventTarget,
   desc : EventDesc,
-  id? : @uuid.Uuid = self.uuid.v4(),
+  id~ : @uuid.Uuid = self.uuid.v4(),
 ) -> Unit {
-  guard self.queue.try_put({ id, created: self.clock.now(), desc }) else {
-    abort("Event queue is full, cannot emit event")
+  let success = self.queue.try_put({ id, created: self.clock.now(), desc, }) catch {
+    _ => abort("Event queue is closed, cannot emit event")
   }
+  guard success else { abort("Event queue is full, cannot emit event") }
 }
 
 ///|
@@ -152,8 +153,8 @@ pub fn EventTarget::add_listener(
 /// Should typically be spawned as a background task:
 ///
 /// ```moonbit no-check
-/// @async.with_task_group(fn(group) {
-///   group.spawn_bg(fn() { emitter.start() }, no_wait=true)
+/// @async.with_task_group((group) => {
+///   group.spawn_bg(() => { emitter.start() }, no_wait=true)
 ///   // ... rest of the application
 /// })
 /// ```
@@ -192,11 +193,13 @@ pub async fn EventTarget::start(self : EventTarget) -> Unit {
 /// emitter.flush()
 /// save_checkpoint()
 /// ```
-/// CR: `listener` is suspendable, should we collcect all events
+/// CR: `listener` is suspendable, should we collect all events
 /// and then call listeners outside of the loop to avoid racing?
-/// assuming listerns can take a long time
+/// assuming listeners can take a long time
 pub async fn EventTarget::flush(self : EventTarget) -> Unit {
-  while self.queue.try_get() is Some(event) {
+  while true {
+    let event = self.queue.try_get() catch { _ => None }
+    guard event is Some(event) else { break }
     for listener in self.listeners {
       listener(event)
     }

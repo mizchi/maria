@@ -1,9 +1,9 @@
 ///|
 struct Encoding {
-  encoder : Map[Bytes, Int]
+  encoder : Map[Bytes, Int32]
   decoder : FixedArray[Bytes]
-  special_encoder : Map[String, Int]
-  special_decoder : Map[Int, Bytes]
+  special_encoder : Map[String, Int32]
+  special_decoder : Map[Int32, Bytes]
   pattern : Pattern
 }
 
@@ -19,33 +19,33 @@ pub fn Pattern::cl100k_base() -> Pattern {
 
 ///|
 pub fn Encoding::new(
-  mergeable_ranks~ : Map[Bytes, Int],
-  special_tokens~ : Map[String, Int],
+  mergeable_ranks~ : Map[Bytes, Int32],
+  special_tokens~ : Map[String, Int32],
   pattern~ : Pattern,
 ) -> Encoding {
-  let encoder : Map[Bytes, Int] = {}
+  let encoder : Map[Bytes, Int32] = Map([])
   let decoder = FixedArray::make(mergeable_ranks.length(), b"")
   for piece, rank in mergeable_ranks {
     encoder[piece] = rank
     decoder[rank] = piece
   }
-  let special_encoder = {}
-  let special_decoder = {}
+  let special_encoder = Map([])
+  let special_decoder = Map([])
   for token, rank in special_tokens {
     special_encoder[token] = rank
     special_decoder[rank] = @encoding/utf8.encode(token)
   }
-  Encoding::{ encoder, decoder, special_encoder, special_decoder, pattern }
+  Encoding::{ encoder, decoder, special_encoder, special_decoder, pattern, }
 }
 
 ///|
-pub fn Encoding::special_tokens(self : Encoding, piece : String) -> Int? {
+pub fn Encoding::special_tokens(self : Encoding, piece : String) -> Int32? {
   self.special_encoder.get(piece)
 }
 
 ///|
-fn arg_min(vec : Array[Int]) -> Int {
-  let mut value = @int.max_value
+fn arg_min(vec : Array[Int32]) -> Int32 {
+  let mut value = @int.MAX_VALUE
   let mut index = -1
   for i = 0; i < vec.length(); i = i + 1 {
     if vec[i] < value {
@@ -60,21 +60,21 @@ fn arg_min(vec : Array[Int]) -> Int {
 fn Encoding::lookup(
   self : Encoding,
   piece : Bytes,
-  tokens : Array[Int],
+  tokens : Array[Int32],
 ) -> Unit {
   for b in piece {
     let token = match self.encoder.get([b]) {
       Some(index) => index
-      None => @int.max_value
+      None => @int.MAX_VALUE
     }
     tokens.push(token)
   }
 }
 
 ///|
-fn Encoding::merge(self : Encoding, tokens : Array[Int]) -> Unit {
+fn Encoding::merge(self : Encoding, tokens : Array[Int32]) -> Unit {
   let pieces = tokens.map(t => self.decoder[t])
-  let rank = Array::make(pieces.length() - 1, @int.max_value)
+  let rank = Array::make(pieces.length() - 1, @int.MAX_VALUE)
   for i = 0; i < pieces.length() - 1; i = i + 1 {
     let l = pieces[i]
     let r = pieces[i + 1]
@@ -98,7 +98,7 @@ fn Encoding::merge(self : Encoding, tokens : Array[Int]) -> Unit {
       if self.encoder.get(l + r) is Some(token) {
         rank[index - 1] = token
       } else {
-        rank[index - 1] = @int.max_value
+        rank[index - 1] = @int.MAX_VALUE
       }
     }
     // merge right
@@ -108,7 +108,7 @@ fn Encoding::merge(self : Encoding, tokens : Array[Int]) -> Unit {
       if self.encoder.get(l + r) is Some(token) {
         rank[index] = token
       } else {
-        rank[index] = @int.max_value
+        rank[index] = @int.MAX_VALUE
       }
     }
     index = arg_min(rank)
@@ -118,7 +118,7 @@ fn Encoding::merge(self : Encoding, tokens : Array[Int]) -> Unit {
 ///|
 fn Encoding::encode_piece(
   self : Encoding,
-  tokens : Array[Int],
+  tokens : Array[Int32],
   piece : StringView,
 ) -> Unit {
   let piece = @encoding/utf8.encode(piece)
@@ -202,7 +202,7 @@ let o200k_base_regex : @regexp.Regexp = try! @regexp.compile(
 )
 
 ///|
-pub fn Encoding::encode(self : Encoding, piece : StringView) -> Array[Int] {
+pub fn Encoding::encode(self : Encoding, piece : StringView) -> Array[Int32] {
   let tokens = []
   match self.pattern {
     Cl100kBase =>
@@ -214,27 +214,28 @@ pub fn Encoding::encode(self : Encoding, piece : StringView) -> Array[Int] {
 }
 
 ///|
+#derive(Debug)
 suberror DecodingError {
-  InvalidToken(Int)
+  InvalidToken(Int32)
   MalformedUtf8(Bytes)
-} derive(Show)
+}
 
 ///|
 pub fn Encoding::decode(
   self : Encoding,
-  tokens : ArrayView[Int],
+  tokens : ArrayView[Int32],
 ) -> String raise DecodingError {
-  let buffer = @buffer.new()
+  let buffer = Buffer()
   for token in tokens {
     if token >= 0 && token < self.decoder.length() {
       let piece = self.decoder[token]
       if piece.length() > 0 {
-        buffer.write_bytes(piece)
+        buffer.write_bytesview(piece[:])
         continue
       }
     }
     if self.special_decoder.get(token) is Some(piece) {
-      buffer.write_bytes(piece)
+      buffer.write_bytesview(piece[:])
       continue
     }
     raise DecodingError::InvalidToken(token)
@@ -244,3 +245,6 @@ pub fn Encoding::decode(
     _ => raise DecodingError::MalformedUtf8(contents)
   }
 }
+
+///|
+pub extend DecodingError with @moonbitlang/core/debug.Debug::{to_repr}

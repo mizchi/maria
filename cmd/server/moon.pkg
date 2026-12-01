@@ -1,0 +1,36 @@
+import {
+  "moonbitlang/async",
+  "moonbitlang/maria",
+  "moonbitlang/maria/ai",
+  "moonbitlang/maria/internal/os",
+  "moonbitlang/async/aqueue",
+  "moonbitlang/maria/agent",
+  "moonbitlang/maria/internal/openai",
+  "moonbitlang/maria/internal/broadcast",
+  "moonbitlang/maria/internal/spawn",
+  "moonbitlang/maria/internal/uuid",
+  "moonbitlang/maria/internal/rand",
+  "moonbitlang/maria/internal/httpx",
+  "moonbitlang/maria/internal/httpx/status",
+  "moonbitlang/maria/event",
+  "moonbitlang/maria/model",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+  "moonbitlang/maria/internal/pino",
+}
+
+import {
+  "moonbitlang/maria/internal/mock",
+  "moonbitlang/x/path",
+  "moonbitlang/async/socket",
+  "moonbitlang/maria/cmd/internal/test_utils",
+} for "test"
+
+import {
+  "moonbitlang/async/http",
+} for "test"
+
+import {
+  "moonbitlang/core/test",
+} for "test"

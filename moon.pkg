@@ -1,0 +1,33 @@
+import {
+  "moonbitlang/maria/agent",
+  "moonbitlang/maria/tools/execute_command",
+  "moonbitlang/maria/file",
+  "moonbitlang/maria/tools/list_files",
+  "moonbitlang/maria/tools/read_file",
+  "moonbitlang/maria/internal/os",
+  "moonbitlang/maria/model",
+  "moonbitlang/maria/internal/pino",
+  "moonbitlang/maria/tools/todo",
+  "moonbitlang/maria/tools/search_files",
+  "moonbitlang/maria/prompt",
+  "moonbitlang/maria/job",
+  "moonbitlang/maria/ai",
+  "moonbitlang/maria/tools/apply_patch",
+  "moonbitlang/maria/tools/write_to_file",
+  "moonbitlang/maria/internal/conversation",
+  "moonbitlang/maria/internal/uuid",
+  "moonbitlang/maria/internal/rand",
+}
+
+import {
+  "moonbitlang/async",
+  "moonbitlang/maria/internal/mock",
+} for "test"
+
+import {
+  "moonbitlang/maria/tool",
+} for "test"
+
+import {
+  "moonbitlang/core/test",
+} for "test"

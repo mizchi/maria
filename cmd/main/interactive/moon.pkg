@@ -1,0 +1,12 @@
+import {
+  "moonbitlang/async",
+  "moonbitlang/maria/internal/readline",
+  "moonbitlang/async/stdio",
+  "moonbitlang/maria",
+  "moonbitlang/maria/cmd/main/argument",
+  "moonbitlang/maria/model",
+  "moonbitlang/maria/internal/pino",
+  "moonbitlang/maria/internal/uuid",
+  "moonbitlang/core/encoding/utf8" @encoding/utf8,
+  "moonbitlang/core/json",
+}

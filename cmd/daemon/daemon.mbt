@@ -13,24 +13,35 @@ struct Daemon {
   rqs : Map[String, @aqueue.Queue[@server.RegisterRequest]]
   exec_path : String
   httpx : @httpx.Server
-  port : Int
+  port : Int32
   events : @broadcast.Broadcast[Event]
   serve : String
   conversations : @conversation.Manager
   home : String
+  /// Pending Codex PKCE flows, keyed by state parameter
+  pending_codex_auth : Map[String, PendingCodexAuth]
 }
 
 ///|
 /// Returns the actual TCP port the daemon bound to after the HTTP server is
 /// created. This is useful when callers asked for `--port 0` (ephemeral port)
 /// and need to propagate the assigned value.
-pub fn Daemon::port(self : Daemon) -> Int {
+pub fn Daemon::port(self : Daemon) -> Int32 {
   self.port
 }
 
 ///|
 priv enum Event {
   StatusChange(@uuid.Uuid)
+  AuthStatusChanged(provider~ : String, authenticated~ : Bool)
+  AuthLoginCompleted(provider~ : String)
+  AuthLoginFailed(provider~ : String, message~ : String)
+}
+
+///|
+/// Pending Codex PKCE auth flow state
+priv struct PendingCodexAuth {
+  pkce : @codex.PkceCodes
 }
 
 ///|
@@ -40,15 +51,15 @@ priv enum Event {
 pub async fn Daemon::new(
   uuid? : @uuid.Generator,
   exec_path~ : String,
-  port~ : Int,
+  port~ : Int32,
   serve~ : String,
   cwd? : StringView,
   home? : StringView,
-  lock? : Bool = true,
+  lock~ : Bool = true,
 ) -> Daemon? {
   let home = match home {
     None => @os.home()
-    Some(home) => home.to_string()
+    Some(home) => home.to_owned()
   }
   // Validate exec_path points to an existing file.
   if !@fsx.exists(exec_path) {
@@ -60,8 +71,8 @@ pub async fn Daemon::new(
   let info_file = if lock {
     // Grab daemon lock file
     guard lock_daemon_file(home~) is Some(info_file) else {
-      println(
-        "[INFO] Another Maria daemon is already running for home '\{home}'. Exiting.",
+      logger.info(
+        "Another Maria daemon is already running for home '\{home}'. Exiting.",
       )
       return None
     }
@@ -75,21 +86,21 @@ pub async fn Daemon::new(
   if info_file is Some(info_file) {
     @fsx.truncate(info_file, 0)
     info_file.write(
-      DaemonInfo::{ version: @buildinfo.version, port, pid: @spawn.getpid() }
+      DaemonInfo::{ version: @buildinfo.version, port, pid: @spawn.getpid(), }
       .to_json()
       .stringify(),
     )
   }
-  println(
-    "[INFO] Starting HTTP server on port \{port} (version \{@buildinfo.version})...",
+  logger.info(
+    "Starting HTTP server on port \{port} (version \{@buildinfo.version})...",
   )
-  println("[INFO] Visit http://localhost:\{port}/")
+  logger.info("Visit http://localhost:\{port}/")
   let uuid = match uuid {
     Some(uuid) => uuid
     None => @uuid.generator(@rand.chacha8())
   }
   let cwd = match cwd {
-    Some(cwd) => cwd.to_string()
+    Some(cwd) => cwd.to_owned()
     None => @os.cwd()
   }
   let daemon = Daemon::{
@@ -107,6 +118,7 @@ pub async fn Daemon::new(
     serve,
     conversations: @conversation.Manager::new(home~, uuid~),
     home,
+    pending_codex_auth: {},
   }
   daemon.load_stopped()
   Some(daemon)

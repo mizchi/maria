@@ -6,13 +6,37 @@
 struct Header(Map[String, String])
 
 ///|
-pub impl ToJson for Header with to_json(self : Header) -> Json {
-  self.0.to_json()
+pub impl ToJson for Header with fn to_json(self : Header) -> Json {
+  Json(self.0)
 }
 
 ///|
-pub impl Show for Header with output(self : Header, logger : &Logger) -> Unit {
-  self.0.output(logger)
+pub impl @debug.Debug for Header with fn to_repr(self : Header) -> @debug.Repr {
+  @debug.Repr::map(
+    self.0
+    .to_array()
+    .map(pair => {
+      let (key, value) = pair
+      (@debug.Repr::string(key), @debug.Repr::string(value))
+    }),
+  )
+}
+
+///|
+pub impl Show for Header with fn output(self : Header, logger : &Logger) -> Unit {
+  logger.write_string("{")
+  let mut first = true
+  for key, value in self.0 {
+    if first {
+      first = false
+    } else {
+      logger.write_string(", ")
+    }
+    logger.write_string(key)
+    logger.write_string(": ")
+    logger.write_string(value)
+  }
+  logger.write_string("}")
 }
 
 ///|
@@ -46,3 +70,12 @@ pub fn Header::add(self : Header, key : String, value : String) -> Unit {
     None => self.0[key] = value
   }
 }
+
+///|
+pub extend Header with ToJson::{to_json}
+
+///|
+pub extend Header with @moonbitlang/core/debug.Debug::{to_repr}
+
+///|
+pub extend Header with Show::{to_string, output}

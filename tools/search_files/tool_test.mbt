@@ -1,4 +1,7 @@
 ///|
+using @path {type Path}
+
+///|
 async test "search_files" (t : @test.Test) {
   @mock.run(t, mock => {
     let _ = mock.add_file(
@@ -11,30 +14,21 @@ async test "search_files" (t : @test.Test) {
     )
     let args : Json = { "path": ".", "regex": "search files", "kind": "regex" }
     let result = @search_files.new(mock.cwd.path()).call(args)
-    guard result is Ok(output) else {
-      fail("Expected Ok result but got: \{result}")
+    guard result is Success(output) else {
+      fail("Expected Success result but got: \{result}")
     }
-    @json.inspect(output, content=[
-      "SearchResultData",
-      {
-        "kind": "Regex",
-        "query": "search files",
-        "path": ".",
-        "file_pattern": "*",
-        "context_lines": 2,
-        "total_matches": 1,
-        "results": [
-          {
-            "context": "1: These are some notes about the project.\n2: We need to implement a feature to search files.\n3: The search should be efficient and accurate.",
-            "line_number": 2,
-            "match_line": "We need to implement a feature to search files.",
-            "path": "notes.txt",
-          },
-        ],
-        "truncated": false,
-        "message": "Search completed. Found 1 matches. Note: gitignore rules were not fully respected during the search as \"git check-ignore\" fails to execute properly.",
-      },
-    ])
+    inspect(
+      output.to_message().content(),
+      content=(
+        #|Search completed. Found 1 matches. Note: gitignore rules were not fully respected during the search as "git check-ignore" fails to execute properly.
+        #|
+        #|notes.txt:2
+        #|1: These are some notes about the project.
+        #|2: We need to implement a feature to search files.
+        #|3: The search should be efficient and accurate.
+        #|
+      ),
+    )
   })
 }
 
@@ -61,10 +55,10 @@ async test "search_files-moon-definition" (t : @test.Test) {
       "kind": "moonbit_definition",
     }
     let result = @search_files.new(mock.cwd.path()).call(args)
-    guard result is Ok(output) else {
-      fail("Expected Ok result but got: \{result}")
+    guard result is Success(output) else {
+      fail("Expected Success result but got: \{result}")
     }
-    @json.inspect(mock.json(output), content=[
+    json_inspect(mock.json(output), content=[
       "MoonbitToolResult",
       {
         "kind": "MoonbitDefinition",
@@ -106,10 +100,10 @@ async test "search_files-moon-references" (t : @test.Test) {
       "kind": "moonbit_references",
     }
     let result = @search_files.new(mock.cwd.path()).call(args)
-    guard result is Ok(output) else {
-      fail("Expected Ok result but got: \{result}")
+    guard result is Success(output) else {
+      fail("Expected Success result but got: \{result}")
     }
-    @json.inspect(mock.json(output), content=[
+    json_inspect(mock.json(output), content=[
       "MoonbitToolResult",
       {
         "kind": "MoonbitReferences",
@@ -120,74 +114,6 @@ async test "search_files-moon-references" (t : @test.Test) {
         "message": "Search completed using MoonBit IDE find-references tool.",
       },
     ])
-  })
-}
-
-///|
-async test "search_files/agentic" (t : @test.Test) {
-  @mock.run(t, mock => {
-    mock.add_json_tree({
-      "notes.txt": (
-        #|These are some notes about the project.
-        #|We need to implement a feature to search files.
-        #|The search should be efficient and accurate.
-      ),
-      "file.txt": (
-        #|This file contains some important information.
-        #|Make sure to read it carefully.
-      ),
-    })
-    let model = mock.model(name=ClaudeHaiku4_5)
-    let agent = @agent.new(
-      model,
-      cwd=mock.cwd.path(),
-      user_message=(
-        $|You are an AI assistant that helps users search for text in files.
-        $|The user wants to find the phrase "search files" in the project files.
-        $|Use the `search_files` tool to perform the search and provide the results by writing to `results.txt`.
-      ),
-    )
-    agent.add_listener(event => match event.desc {
-      PostToolCall(tool_call, result~, rendered~) =>
-        mock.logger.info("PostToolCall", data={
-          "tool_call": tool_call.to_openai(),
-          "tool_call_result": result,
-          "tool_call_result_text": rendered,
-        })
-      _ => ()
-    })
-    let file_manager = @file.manager(cwd=mock.cwd.path())
-    agent.add_tools([
-      @replace_in_file.new(file_manager).to_agent_tool(),
-      @search_files.new(mock.cwd.path()).to_agent_tool(),
-    ])
-    agent.start()
-    inspect(
-      @fsx.read_file(@pathx.join(mock.cwd.path(), "results.txt")).contains(
-        "notes.txt",
-      ),
-      content="true",
-    )
-  })
-}
-
-///|
-async test "search_files/with tilde expansion" (t : @test.Test) {
-  @mock.run(t, mock => {
-    let args : Json = {
-      "path": "~/.moon/lib/core",
-      "regex": "parse.*Double",
-      "kind": "regex",
-      "file_pattern": "*.mbti",
-    }
-    let result = @search_files.new(mock.cwd.path()).call(args)
-    guard result is Ok(output) else {
-      fail("Expected Ok result but got: \{result}")
-    }
-    let result = output.to_string()
-    assert_true(result.contains("parse_decimal"))
-    assert_true(result.contains("parse_double"))
-    assert_true(result.contains("parse_int"))
   })
 }
 
@@ -208,10 +134,10 @@ async test "search_files/gitignore" (t : @test.Test) {
     })
     let args : Json = { "path": ".", "regex": "file", "kind": "regex" }
     let result = @search_files.new(mock.cwd.path()).call(args)
-    guard result is Ok(output) else {
-      fail("Expected Ok result but got: \{result}")
+    guard result is Success(output) else {
+      fail("Expected Success result but got: \{result}")
     }
-    let result = output.to_string()
+    let result = output.to_message().content()
     inspect(
       result,
       content=(
@@ -242,10 +168,10 @@ async test "search_files/gitignore-without-git" (t : @test.Test) {
     let args : Json = { "path": ".", "regex": "file", "kind": "regex" }
     let tool = @search_files.new(mock.cwd.path())
     let result = tool.call(args)
-    guard result is Ok(output) else {
-      fail("Expected Ok result but got: \{result}")
+    guard result is Success(output) else {
+      fail("Expected Success result but got: \{result}")
     }
-    let result = output.to_string()
+    let result = output.to_message().content()
     inspect(
       result,
       content=(
@@ -284,10 +210,10 @@ async test "search_files/does-not-respect-gitignore" (t : @test.Test) {
       "respect_gitignore": false,
     }
     let result = @search_files.new(mock.cwd.path()).call(args)
-    guard result is Ok(output) else {
-      fail("Expected Ok result but got: \{result}")
+    guard result is Success(output) else {
+      fail("Expected Success result but got: \{result}")
     }
-    let result = output.to_string()
+    let result = output.to_message().content()
     inspect(
       result,
       content=(

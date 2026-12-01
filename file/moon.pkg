@@ -1,0 +1,4 @@
+import {
+  "moonbitlang/async",
+  "moonbitlang/maria/internal/mock",
+} for "wbtest"

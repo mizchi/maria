@@ -26,7 +26,7 @@ pub fn Router::middleware(self : Router) -> Middleware {
 
 ///|
 fn Route::new(handle : Handler) -> Route {
-  Route::{ handle, names: [] }
+  Route::{ handle, names: [], }
 }
 
 ///|
@@ -38,7 +38,7 @@ priv struct Layer {
 
 ///|
 fn Layer::new() -> Layer {
-  Layer::{ routes: MethodMap::new(), matches: {}, default: None }
+  Layer::{ routes: MethodMap::new(), matches: {}, default: None, }
 }
 
 ///|
@@ -82,26 +82,28 @@ fn Layer::route(
 ) -> (MethodMap[Route], Array[StringView])? {
   let mut curr : Array[(Layer, Array[StringView])] = [(self, [])]
   let mut next : Array[(Layer, Array[StringView])] = []
-  loop segments {
-    [] =>
-      for r in curr {
-        break Some((r.0.routes, r.1))
-      } else {
-        None
-      }
-    [segment, .. segments] => {
-      for r in curr {
-        if r.0.matches.get(segment) is Some(child) {
-          next.push((child, r.1))
-        } else if r.0.default is Some(child) {
-          let values = r.1
-          values.push(segment)
-          next.push((child, values))
+  for segments = segments {
+    match segments {
+      [] =>
+        break for r in curr {
+          break Some((r.0.routes, r.1))
+        } nobreak {
+          None
         }
+      [segment, .. segments] => {
+        for r in curr {
+          if r.0.matches.get(segment) is Some(child) {
+            next.push((child, r.1))
+          } else if r.0.default is Some(child) {
+            let values = r.1
+            values.push(segment)
+            next.push((child, values))
+          }
+        }
+        curr = next
+        next = []
+        continue segments
       }
-      curr = next
-      next = []
-      continue segments
     }
   }
 }
@@ -126,48 +128,52 @@ struct Router {
 pub fn Router::new() -> Router {
   let layer = Layer::new()
   let allow = MethodSet::new()
-  let middleware : Middleware = k => (r, w) => match (r.method_, r.path) {
-    (Options, "*") => {
-      w
-      .header()
-      .set(
-        "Allow",
-        allow.iterator().map(method_ => method_.to_string()).join(", "),
-      )
-      w.write_header(@status.NoContent)
-    }
-    (method_, ['/', .. path]) => {
-      // Strip query string before matching route
-      let path_without_query : StringView = path
-        .split("?")
-        .head()
-        .unwrap_or(path)
-      let segments = path_without_query.split("/").collect()
-      guard layer.route(segments) is Some((routes, values)) else { k(r, w) }
-      guard routes.get(method_) is Some(route) else {
-        w
-        .header()
-        .set(
-          "Allow",
-          routes
-          .keys()
-          .iterator()
-          .map(method_ => method_.to_string())
-          .join(", "),
-        )
-        w.write_header(@status.MethodNotAllowed)
-        return
+  let middleware : Middleware = k => {
+    (r, w) => {
+      match (r.method_, r.path) {
+        (Options, "*") => {
+          w
+          .header()
+          .set(
+            "Allow",
+            allow.iterator().map(method_ => method_.to_string()).join(", "),
+          )
+          w.write_header(@status.NoContent)
+        }
+        (method_, ['/', .. path]) => {
+          // Strip query string before matching route
+          let path_without_query : StringView = path
+            .split("?")
+            .head()
+            .unwrap_or(path)
+          let segments = path_without_query.split("/").collect()
+          guard layer.route(segments) is Some((routes, values)) else { k(r, w) }
+          guard routes.get(method_) is Some(route) else {
+            w
+            .header()
+            .set(
+              "Allow",
+              routes
+              .keys()
+              .iter()
+              .map(method_ => method_.to_string())
+              .join(", "),
+            )
+            w.write_header(@status.MethodNotAllowed)
+            return
+          }
+          for i in 0..<route.names.length() {
+            let name = route.names[i]
+            let value = values[i]
+            r.vars[name] = value
+          }
+          (route.handle.0)(r, w)
+        }
+        (_, _) => w.write_header(@status.BadRequest)
       }
-      for i in 0..<route.names.length() {
-        let name = route.names[i]
-        let value = values[i]
-        r.vars[name] = value
-      }
-      (route.handle.0)(r, w)
     }
-    (_, _) => w.write_header(@status.BadRequest)
   }
-  Router::{ layer, allow, handler: middleware(not_found), middleware }
+  Router::{ layer, allow, handler: middleware(not_found), middleware, }
 }
 
 ///|
@@ -206,21 +212,21 @@ test "Layer::add_handler" {
   let route : Route = Route::new((_, _) => ())
   let layer = Layer::new()
   layer.add_route(Get, ["v1", "user", "{id}", "messages"], route)
-  @json.inspect(layer.matches.keys(), content=["v1"])
-  @json.inspect(layer.matches["v1"].matches.keys(), content=["user"])
-  @json.inspect(
+  json_inspect(layer.matches.keys(), content=["v1"])
+  json_inspect(layer.matches["v1"].matches.keys(), content=["user"])
+  json_inspect(
     layer.matches["v1"].matches["user"].default is Some(_),
     content=true,
   )
-  @json.inspect(
+  json_inspect(
     layer.matches["v1"].matches["user"].default.unwrap().matches.keys(),
     content=["messages"],
   )
-  @json.inspect(
+  json_inspect(
     layer.matches["v1"].matches["user"].default.unwrap().matches["messages"].routes.keys(),
     content=["Get"],
   )
-  @json.inspect(
+  json_inspect(
     layer.matches["v1"].matches["user"].default.unwrap().matches["messages"].routes[Get].names,
     content=["id"],
   )
@@ -231,14 +237,14 @@ test "Layer::route" {
   let route : Route = Route::new((_, _) => ())
   let layer = Layer::new()
   layer.add_route(Get, ["v1", "user", "{id}", "messages"], route)
-  @json.inspect(
+  json_inspect(
     layer.route(["v1", "user", "42", "messages"]) is Some(_),
     content=true,
   )
-  @json.inspect(
+  json_inspect(
     layer.route(["v1", "user", "0", "messages"]) is Some(_),
     content=true,
   )
   layer.add_route(Post, ["hello"], route)
-  @json.inspect(layer.route(["hello"]) is Some(_), content=true)
+  json_inspect(layer.route(["hello"]) is Some(_), content=true)
 }

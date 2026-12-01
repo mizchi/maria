@@ -30,8 +30,10 @@
 /// FIXME: Make this private. This function is currently marked as public
 /// because it is used by `cmd/test-to-be-killed` for testing.
 pub async fn lock_daemon_file(home~ : StringView) -> @fs.File? {
-  let path = home |> @pathx.join(".moonagent") |> @pathx.join("daemon.json")
-  let dir = @pathx.dirname(path)
+  let path = Path::join(home.to_owned(), ".moonagent")
+    .join("daemon.json")
+    .to_string()
+  let dir = Path::dirname(path).to_string()
   @fsx.make_directory(dir, recursive=true, exists_ok=true)
   let old = match acquire_lock(path) {
     Ok(file) =>
@@ -41,49 +43,47 @@ pub async fn lock_daemon_file(home~ : StringView) -> @fs.File? {
   }
   // If the owner version is older, request shutdown
   if old.version >= @buildinfo.version {
-    println(
-      "[INFO] (Daemon) Another daemon version \{old.version} is already running. Exiting.",
+    logger.info(
+      "Another daemon version \{old.version} is already running. Exiting.",
     )
     return None
   }
-  println(
-    "[INFO] (Daemon) Detected older daemon version \{old.version}. Requesting shutdown...",
+  logger.info(
+    "Detected older daemon version \{old.version}. Requesting shutdown...",
   )
   if !request_shutdown(old.pid, old.port) {
-    println("[ERROR] (Daemon) Failed to send shutdown request to older daemon.")
+    logger.error("Failed to send shutdown request to older daemon.")
     @spawn.kill(old.pid, @signal.sigkill) catch {
       error => {
-        println(
-          "[ERROR] (Daemon) Failed to kill older daemon (pid=\{old.pid}): \{error}",
-        )
+        logger.error("Failed to kill older daemon (pid=\{old.pid}): \{error}")
         return None
       }
     }
-    println("[INFO] (Daemon) Forcefully terminated older daemon.")
+    logger.info("Forcefully terminated older daemon.")
   } else {
-    println("[INFO] (Daemon) Shutdown request sent successfully.")
+    logger.info("Shutdown request sent successfully.")
   }
   // Wait for the lock to be released
-  @async.with_timeout(60_000, () => for {
-    match acquire_lock(path) {
-      Ok(file) =>
-        // Successfully acquired lock
-        break Some(file)
-      Err(new) =>
-        if new.pid != old.pid {
-          // Lock is now held by another process; exit
-          return None
-        } else {
-          // Still locked by the same process; wait and retry
-          @async.sleep(500)
-          continue
-        }
+  @async.with_timeout(60_000, () => {
+    for ;; {
+      match acquire_lock(path) {
+        Ok(file) =>
+          // Successfully acquired lock
+          break Some(file)
+        Err(new) =>
+          if new.pid != old.pid {
+            // Lock is now held by another process; exit
+            return None
+          } else {
+            // Still locked by the same process; wait and retry
+            @async.sleep(500)
+            continue
+          }
+      }
     }
   }) catch {
     @async.TimeoutError => {
-      println(
-        "[ERROR] (Daemon) Timeout waiting for older daemon to release lock.",
-      )
+      logger.error("Timeout waiting for older daemon to release lock.")
       return None
     }
     error => raise error
@@ -96,20 +96,19 @@ pub async fn lock_daemon_file(home~ : StringView) -> @fs.File? {
 ///
 /// This function has a 10-second timeout, in case of a non-responsive daemon
 /// or a old version daemon that does not support the shutdown endpoint.
-async fn request_shutdown(pid : Int, port : Int) -> Bool {
+async fn request_shutdown(pid : Int32, port : Int32) -> Bool {
   try {
-    let (r, _) = @async.with_timeout(10_000, () => @httpx.post_json(
-      "http://localhost:\{port}/v1/shutdown",
-      Json::object({}),
-    ))
-    return r.code is (200..=299)
+    let (r, _) = @async.with_timeout(10_000, () => {
+      @httpx.post_json("http://localhost:\{port}/v1/shutdown", Json::object({}))
+    })
+    return r.code is (200..<=299)
   } catch {
     error =>
       if @async.is_being_cancelled() {
         raise error
       } else {
-        println(
-          "[ERROR] (Daemon) Failed to send shutdown request to daemon (pid=\{pid}): \{error}",
+        logger.error(
+          "Failed to send shutdown request to daemon (pid=\{pid}): \{error}",
         )
         return false
       }

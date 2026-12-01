@@ -15,60 +15,120 @@ async test "@moonbitlang/maria/internal/httpx.cors" (t : @test.Test) {
       w.write_header(@status.Ok)
       w.write("Hello, world! from Task \{id} Handler\n")
     })
-    let server = @httpx.Server::new("[::1]", 0)
+    let server = @httpx.Server::new("127.0.0.1", 0)
     @async.with_task_group(group => {
       group.spawn_bg(
         () => server.serve(@httpx.cors(router.handler())),
         no_wait=true,
       )
-      let client = @http.Client::new("http://localhost:\{server.port()}")
+      let client = @http.Client("http://127.0.0.1:\{server.port()}")
       client.request(Options, "*")
       let response = client.end_request()
-      @json.inspect(response.code, content=204)
-      @json.inspect(response.reason, content="No Content")
-      @json.inspect(response.headers, content={
-        "access-control-allow-origin": "*",
-        "access-control-allow-methods": "*",
-        "access-control-allow-headers": "*",
-        "transfer-encoding": "chunked",
-      })
-      let client = @http.Client::new("http://localhost:\{server.port()}")
+      json_inspect(response.code, content=204)
+      json_inspect(response.reason, content="No Content")
+      // Header names are case-insensitive. A 204 response has no body framing.
+      assert_eq(
+        response.headers.get(
+          @http.CaseInsensitiveString("access-control-allow-origin"),
+        ),
+        Some("*"),
+      )
+      assert_eq(
+        response.headers.get(
+          @http.CaseInsensitiveString("access-control-allow-methods"),
+        ),
+        Some("*"),
+      )
+      assert_eq(
+        response.headers.get(
+          @http.CaseInsensitiveString("access-control-allow-headers"),
+        ),
+        Some("*"),
+      )
+      assert_eq(
+        response.headers.get(@http.CaseInsensitiveString("content-length")),
+        None,
+      )
+      assert_eq(
+        response.headers.get(@http.CaseInsensitiveString("transfer-encoding")),
+        None,
+      )
+      let client = @http.Client("http://127.0.0.1:\{server.port()}")
       client.request(Options, "/task")
       let response = client.end_request()
-      @json.inspect(response.code, content=204)
-      @json.inspect(response.reason, content="No Content")
-      @json.inspect(response.headers, content={
-        "access-control-allow-origin": "*",
-        "access-control-allow-methods": "*",
-        "access-control-allow-headers": "*",
-        "transfer-encoding": "chunked",
-      })
-      let client = @http.Client::new("http://localhost:\{server.port()}")
+      json_inspect(response.code, content=204)
+      json_inspect(response.reason, content="No Content")
+      // Header names are case-insensitive. A 204 response has no body framing.
+      assert_eq(
+        response.headers.get(
+          @http.CaseInsensitiveString("access-control-allow-origin"),
+        ),
+        Some("*"),
+      )
+      assert_eq(
+        response.headers.get(
+          @http.CaseInsensitiveString("access-control-allow-methods"),
+        ),
+        Some("*"),
+      )
+      assert_eq(
+        response.headers.get(
+          @http.CaseInsensitiveString("access-control-allow-headers"),
+        ),
+        Some("*"),
+      )
+      assert_eq(
+        response.headers.get(@http.CaseInsensitiveString("content-length")),
+        None,
+      )
+      assert_eq(
+        response.headers.get(@http.CaseInsensitiveString("transfer-encoding")),
+        None,
+      )
+      let client = @http.Client("http://127.0.0.1:\{server.port()}")
       client.request(Options, "/tasks")
       let response = client.end_request()
-      @json.inspect(response.code, content=204)
-      @json.inspect(response.reason, content="No Content")
-      @json.inspect(response.headers, content={
-        "access-control-allow-origin": "*",
-        "access-control-allow-methods": "*",
-        "access-control-allow-headers": "*",
-        "transfer-encoding": "chunked",
-      })
+      json_inspect(response.code, content=204)
+      json_inspect(response.reason, content="No Content")
+      // Header names are case-insensitive. A 204 response has no body framing.
+      assert_eq(
+        response.headers.get(
+          @http.CaseInsensitiveString("access-control-allow-origin"),
+        ),
+        Some("*"),
+      )
+      assert_eq(
+        response.headers.get(
+          @http.CaseInsensitiveString("access-control-allow-methods"),
+        ),
+        Some("*"),
+      )
+      assert_eq(
+        response.headers.get(
+          @http.CaseInsensitiveString("access-control-allow-headers"),
+        ),
+        Some("*"),
+      )
+      assert_eq(
+        response.headers.get(@http.CaseInsensitiveString("content-length")),
+        None,
+      )
+      assert_eq(
+        response.headers.get(@http.CaseInsensitiveString("transfer-encoding")),
+        None,
+      )
       let (response, body) = @http.get(
-        "http://localhost:\{server.port()}/task/42",
+        "http://127.0.0.1:\{server.port()}/task/42",
       )
-      @json.inspect(response.code, content=200)
-      @json.inspect(response.reason, content="OK")
-      @json.inspect(body.text(), content="Hello, world! from Task 42 Handler\n")
+      json_inspect(response.code, content=200)
+      json_inspect(response.reason, content="OK")
+      json_inspect(body.text(), content="Hello, world! from Task 42 Handler\n")
       let (response, body) = @http.get(
-        "http://localhost:\{server.port()}/task/100",
+        "http://127.0.0.1:\{server.port()}/task/100",
       )
-      @json.inspect(response.code, content=200)
-      @json.inspect(response.reason, content="OK")
-      @json.inspect(
-        body.text(),
-        content="Hello, world! from Task 100 Handler\n",
-      )
+      json_inspect(response.code, content=200)
+      json_inspect(response.reason, content="OK")
+      json_inspect(body.text(), content="Hello, world! from Task 100 Handler\n")
     })
   })
 }

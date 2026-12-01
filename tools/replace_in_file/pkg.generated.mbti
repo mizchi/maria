@@ -1,24 +1,26 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "moonbitlang/maria/tools/replace_in_file"
 
-import(
-  "moonbitlang/core/json"
-  "moonbitlang/maria/file"
-  "moonbitlang/maria/tool"
-)
+import {
+  "moonbitlang/core/json",
+  "moonbitlang/maria/file",
+  "moonbitlang/maria/tool",
+}
 
 // Values
-pub fn new(@file.Manager) -> @tool.Tool[WriteResult]
+pub fn new(@file.Manager) -> @tool.Tool
 
 // Errors
 
 // Types and methods
+#derive(@json.FromJson, @json.ToJson)
 type WriteResult
+pub fn WriteResult::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn WriteResult::output(Self, &Logger) -> Unit
+pub fn WriteResult::to_json(Self) -> @json.Json
+pub fn WriteResult::to_string(Self) -> String
 pub impl Show for WriteResult
-pub impl ToJson for WriteResult
-pub impl @json.FromJson for WriteResult
 
 // Type aliases
 
 // Traits
-

@@ -15,7 +15,8 @@ test "Filter::string replacements" {
 ///|
 test "Filter::json masks nested keys and values" {
   let filter = Filter::new()
-  filter..add("home", "/Users/mock")..add("api", "XYZ")
+  filter.add("home", "/Users/mock")
+  filter.add("api", "XYZ")
   let filtered = filter.apply_json(
     Json::object({
       "path": "/Users/mock/config",
@@ -24,7 +25,7 @@ test "Filter::json masks nested keys and values" {
       "count": 1,
     }),
   )
-  @json.inspect(filtered, content={
+  json_inspect(filtered, content={
     "path": "(mock:home)/config",
     "(mock:home)": "(mock:api)",
     "nested": ["(mock:api)", { "(mock:home)": "(mock:api)" }],
@@ -35,7 +36,8 @@ test "Filter::json masks nested keys and values" {
 ///|
 test "Filter::honors insertion order" {
   let filter = Filter::new()
-  filter..add("long", "/tmp/project/data")..add("short", "/tmp/project")
+  filter.add("long", "/tmp/project/data")
+  filter.add("short", "/tmp/project")
   let filtered = filter.apply_string("/tmp/project/data/output.log")
   inspect(filtered, content="(mock:long)/output.log")
 }
@@ -44,14 +46,14 @@ test "Filter::honors insertion order" {
 async test "Context::json uses filter" (t : @test.Test) {
   run(t, ctx => {
     let cwd = ctx.cwd.path()
-    let payload : Map[String, Json] = {}
+    let payload : Map[String, Json] = Map([])
     payload[cwd] = Json::string(cwd)
     payload["items"] = Json::array([
       Json::string(cwd),
       Json::object({ "cwd": Json::string(cwd) }),
     ])
     let filtered = ctx.json(Json::object(payload))
-    @json.inspect(filtered, content={
+    json_inspect(filtered, content={
       "(mock:cwd)": "(mock:cwd)",
       "items": ["(mock:cwd)", { "cwd": "(mock:cwd)" }],
     })

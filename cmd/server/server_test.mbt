@@ -1,4 +1,7 @@
 ///|
+using @path {type Path}
+
+///|
 async fn configure_models(mock : @mock.Context) -> Unit {
   let json : Json = [
     {
@@ -42,12 +45,12 @@ async fn configure_server(
   mock : @mock.Context,
   register? : @server.RegisterInfo,
   serve? : StringView,
-  model? : String = "mock:claude-haiku-4.5",
+  model~ : String = "mock:claude-haiku-4.5",
 ) -> @server.Server {
   let cwd = @os.cwd()
   let serve = match serve {
-    Some(serve) => serve.to_string()
-    None => @pathx.join(cwd, "cmd/server")
+    Some(serve) => serve.to_owned()
+    None => Path::join(cwd, "cmd/server").to_string()
   }
   configure_models(mock)
   @server.Server::new(
@@ -65,32 +68,35 @@ async fn configure_server(
 async test "register" (t : @test.Test) {
   @mock.run(t, mock => {
     let addr = @socket.Addr::parse("0.0.0.0:0")
-    let daemon = @socket.TcpServer::new(addr, dual_stack=true, reuse_addr=true)
+    let daemon = @socket.TcpServer(addr, dual_stack=true, reuse_addr=true)
     defer daemon.close()
-    let server_task = mock.group.spawn(() => configure_server(mock, register=@server.RegisterInfo::{
-      host: "localhost",
-      port: daemon.addr().port(),
-      id: "test-server",
-    }))
+    let server_task = mock.group.spawn(() => {
+      configure_server(mock, register=@server.RegisterInfo::{
+        host: "localhost",
+        port: daemon.addr.port(),
+        id: "test-server",
+      })
+    })
     let (conn, _) = daemon.accept()
     let conn = @http.ServerConnection::new(conn)
     let r = conn.read_request()
     guard r.path is "/v1/task/register" else { return }
     let rb = conn.read_all()
-    let res : @server.RegisterResponse = @server.RegisterResponse::{  }
+    let res : @server.RegisterResponse = @server.RegisterResponse::{ }
     conn.send_response(200, "OK", extra_headers={
       "Content-Type": "application/json",
     })
     conn.write(res.to_json())
     conn.end_response()
     let server = server_task.wait()
-    @json.inspect(
+    json_inspect(
       mock.json(rb.json()).transform(@json.Replacer::exclude(["new_id"])),
       content={
         "id": "test-server",
         "port": server.port(),
         "cwd": "(mock:cwd)",
         "web_search": false,
+        "model": "mock:claude-haiku-4.5",
       },
     )
   })
@@ -103,34 +109,34 @@ async test "POST /v1/message" (t : @test.Test) {
     let server = configure_server(mock)
     mock.group.spawn_bg(() => server.start(), no_wait=true)
     let (r, b) = @http.get("http://localhost:\{server.port()}/v1/status")
-    @json.inspect(r.code, content=200)
-    @json.inspect(b.json(), content={ "status": "idle", "web_search": false })
+    json_inspect(r.code, content=200)
+    json_inspect(b.json(), content={ "status": "idle", "web_search": false })
     let (r, b) = @httpx.post_json(
       "http://localhost:\{server.port()}/v1/message",
       { "message": { "role": "user", "content": "Hello, Maria!" } },
     )
-    @json.inspect(r.code, content=200)
+    json_inspect(r.code, content=200)
     let b = b.json()
     guard b is { "id": String(_), "queued": queued, .. } else {
       fail("Invalid response body: \{b.stringify(indent=2)}")
     }
-    @json.inspect(queued, content=false)
+    json_inspect(queued, content=false)
     let (r, b) = @httpx.post_json(
       "http://localhost:\{server.port()}/v1/message",
       { "message": { "role": "user", "content": "Hello again!" } },
     )
-    @json.inspect(r.code, content=200)
+    json_inspect(r.code, content=200)
     let b = b.json()
     guard b is { "id": String(qid), "queued": queued, .. } else {
       fail("Invalid response body: \{b.stringify(indent=2)}")
     }
-    @json.inspect(queued, content=true)
+    json_inspect(queued, content=true)
     let (r, b) = @http.get(
       "http://localhost:\{server.port()}/v1/queued-messages",
     )
-    @json.inspect(r.code, content=200)
+    json_inspect(r.code, content=200)
     let b = b.json()
-    @json.inspect(b, content=[
+    json_inspect(b, content=[
       { "id": qid, "message": { "role": "user", "content": "Hello again!" } },
     ])
   })
@@ -147,7 +153,7 @@ async test "GET /v1/events" (t : @test.Test) {
       let (r, s) = @http.get_stream(
         "http://localhost:\{server.port()}/v1/events",
       )
-      @json.inspect(r.code, content=200)
+      json_inspect(r.code, content=200)
       @test_utils.ServerEvent::collect_events(s)
     })
     let (_, b) = @httpx.post_json(
@@ -167,7 +173,7 @@ async test "GET /v1/events" (t : @test.Test) {
       fail("Invalid response body: \{b.stringify(indent=2)}")
     }
     let events = collector.wait()
-    @json.inspect(
+    json_inspect(
       @test_utils.redact_events(
         @test_utils.extract_events_for_message(
           events,
@@ -208,7 +214,7 @@ async test "GET /v1/events" (t : @test.Test) {
         ],
       ],
     )
-    @json.inspect(
+    json_inspect(
       @test_utils.redact_events(
         @test_utils.extract_events_for_message(
           events,
@@ -253,91 +259,18 @@ async test "GET /v1/events" (t : @test.Test) {
 }
 
 ///|
-async test "GET /v1/moonbit/modules" (t : @test.Test) {
-  @mock.run(t, mock => {
-    @moon.new(user="username", name="example", mock.cwd.path())
-    let server = configure_server(mock)
-    mock.group.spawn_bg(() => server.start(), no_wait=true)
-    let (r, b) = @http.get(
-      "http://localhost:\{server.port()}/v1/moonbit/modules",
-    )
-    @json.inspect(r.code, content=200)
-    let b = b.json()
-    guard b is { "modules": Array(modules), .. } else {
-      fail("Invalid response body: \{b.stringify(indent=2)}")
-    }
-    @json.inspect(mock.json(modules), content=[
-      {
-        "path": "(mock:cwd)",
-        "name": "username/example",
-        "version": "0.1.0",
-        "description": "",
-      },
-    ])
-  })
-}
-
-///|
-async test "POST /v1/moonbit/publish" (t : @test.Test) {
-  @mock.run(t, mock => {
-    let server = configure_server(mock)
-    mock.group.spawn_bg(() => server.start(), no_wait=true)
-    let (r, b) = @httpx.post_json(
-      "http://localhost:\{server.port()}/v1/moonbit/publish",
-      { "module": { "path": mock.cwd.path() } },
-    )
-    @json.inspect(r.code, content=404)
-    @json.inspect(
-      mock.json(b.json()).transform(@json.Replacer::exclude(["metadata"])),
-      content={
-        "error": {
-          "code": -1,
-          "message": "No MoonBit module found in path '(mock:cwd)'",
-        },
-      },
-    )
-    @moon.new(user="username", name="example", mock.cwd.path())
-    let (r, b) = @httpx.post_json(
-      "http://localhost:\{server.port()}/v1/moonbit/publish",
-      { "module": { "path": mock.cwd.path() } },
-    )
-    @json.inspect(r.code, content=500)
-    @json.inspect(
-      mock
-      .json(b.json())
-      .transform(@json.Replacer::exclude(["stdout", "stderr"])),
-      content={
-        "error": {
-          "code": -1,
-          "message": "Failed to publish module at '(mock:cwd)'",
-          "metadata": {
-            "module": {
-              "path": "(mock:cwd)",
-              "name": "username/example",
-              "version": "0.1.0",
-              "description": "",
-            },
-            "process": { "status": 255 },
-          },
-        },
-      },
-    )
-  })
-}
-
-///|
 async test "CORS" (t : @test.Test) {
   @mock.run(t, mock => {
     let server = configure_server(mock)
     mock.group.spawn_bg(() => server.start(), no_wait=true)
-    let c = @http.Client::new("http://localhost:\{server.port()}")
+    let c = @http.Client("http://localhost:\{server.port()}")
     defer c.close()
     c.request(Options, "/v1/message")
     let r = c.end_request()
-    @json.inspect(r.code, content=204)
-    @json.inspect(r.headers["access-control-allow-origin"], content="*")
-    @json.inspect(r.headers["access-control-allow-methods"], content="*")
-    @json.inspect(r.headers["access-control-allow-headers"], content="*")
+    json_inspect(r.code, content=204)
+    json_inspect(r.headers["access-control-allow-origin"], content="*")
+    json_inspect(r.headers["access-control-allow-methods"], content="*")
+    json_inspect(r.headers["access-control-allow-headers"], content="*")
   })
 }
 
@@ -348,9 +281,9 @@ async test "GET /" (t : @test.Test) {
     let server = configure_server(mock, serve=mock.cwd.path())
     mock.group.spawn_bg(() => server.start(), no_wait=true)
     let (r, b) = @http.get("http://localhost:\{server.port()}/")
-    @json.inspect(r.code, content=200)
-    @json.inspect(r.headers["content-type"], content="text/html")
-    @json.inspect(b.text(), content="<h1>Home Page</h1>")
+    json_inspect(r.code, content=200)
+    json_inspect(r.headers["content-type"], content="text/html")
+    json_inspect(b.text(), content="<h1>Home Page</h1>")
   })
 }
 
@@ -361,9 +294,9 @@ async test "GET /script.js" (t : @test.Test) {
     let server = configure_server(mock, serve=mock.cwd.path())
     mock.group.spawn_bg(() => server.start(), no_wait=true)
     let (r, b) = @http.get("http://localhost:\{server.port()}/script.js")
-    @json.inspect(r.code, content=200)
-    @json.inspect(r.headers["content-type"], content="application/javascript")
-    @json.inspect(b.text(), content="console.log('Hello, world!');")
+    json_inspect(r.code, content=200)
+    json_inspect(r.headers["content-type"], content="application/javascript")
+    json_inspect(b.text(), content="console.log('Hello, world!');")
   })
 }
 
@@ -378,17 +311,17 @@ async test "POST /v1/cancel" (t : @test.Test) {
         let (r, s) = @http.get_stream(
           "http://localhost:\{server.port()}/v1/events",
         )
-        @json.inspect(r.code, content=200)
+        json_inspect(r.code, content=200)
         @test_utils.ServerEvent::collect_events(s)
       })
       let (r, b) = @http.get("http://localhost:\{server.port()}/v1/status")
-      @json.inspect(r.code, content=200)
-      @json.inspect(b.json(), content={ "status": "idle", "web_search": false })
+      json_inspect(r.code, content=200)
+      json_inspect(b.json(), content={ "status": "idle", "web_search": false })
       let (r, b) = @httpx.post_json(
         "http://localhost:\{server.port()}/v1/message",
         { "message": { "role": "user", "content": "Hello, Maria!" } },
       )
-      @json.inspect(r.code, content=200)
+      json_inspect(r.code, content=200)
       let b = b.json()
       guard b is { "id": String(_), "queued": false, .. } else {
         fail("Invalid response body: \{b.stringify(indent=2)}")
@@ -410,8 +343,8 @@ async test "POST /v1/cancel" (t : @test.Test) {
         "http://localhost:\{server.port()}/v1/cancel",
         {},
       )
-      @json.inspect(r.code, content=200)
-      @json.inspect(b.json(), content={
+      json_inspect(r.code, content=200)
+      json_inspect(b.json(), content={
         "pending_messages": [
           {
             "id": id,
@@ -425,16 +358,18 @@ async test "POST /v1/cancel" (t : @test.Test) {
       })
       let events = collector.wait()
       // There is no MessageAdded event for the cancelled message
-      @json.inspect(
+      json_inspect(
         events
-        .filter(e => e is Maria(event) &&
+        .filter(e => {
+          e is Maria(event) &&
           event.desc is UserMessage(msg) &&
-          msg == "This message will be popped on cancellation")
+          msg == "This message will be popped on cancellation"
+        })
         .length(),
         content=0,
       )
       // There is a MariaCancelled event
-      @json.inspect(
+      json_inspect(
         events.filter(e => e is Maria(event) && event.desc is Cancelled)
         |> @test_utils.redact_events(),
         content=[
@@ -455,7 +390,7 @@ async test "POST /v1/cancel" (t : @test.Test) {
       let (r, s) = @http.get_stream(
         "http://localhost:\{server.port()}/v1/events",
       )
-      @json.inspect(r.code, content=200)
+      json_inspect(r.code, content=200)
       // We want skip over the first cancellation event.
       @test_utils.ServerEvent::collect_events(s, stop_at_cancel=false)
       |> ignore()
@@ -475,7 +410,7 @@ async test "web_search" (t : @test.Test) {
       let (r, s) = @http.get_stream(
         "http://localhost:\{server.port()}/v1/events",
       )
-      @json.inspect(r.code, content=200)
+      json_inspect(r.code, content=200)
       @test_utils.ServerEvent::collect_events(s)
     })
     let _ = @httpx.post_json("http://localhost:\{server.port()}/v1/message", {
@@ -486,11 +421,13 @@ async test "web_search" (t : @test.Test) {
       "web_search": true,
     })
     let events = collector.wait()
-    @json.inspect(
+    json_inspect(
       events
-      .filter(e => e is @test_utils.Maria(event) &&
+      .filter(e => {
+        e is @test_utils.Maria(event) &&
         event.desc is AssistantMessage(content, ..) &&
-        (content.contains("2022") || content.contains("2023")))
+        (content.contains("2022") || content.contains("2023"))
+      })
       .length() >
       0,
       content=true,
@@ -505,34 +442,32 @@ async test "GET /v1/tools" (t : @test.Test) {
     let server = configure_server(mock)
     mock.group.spawn_bg(() => server.start(), no_wait=true)
     let (r, b) = @http.get("http://localhost:\{server.port()}/v1/tools")
-    @json.inspect(r.code, content=200)
+    json_inspect(r.code, content=200)
     let b = b.json()
-    @json.inspect(b, content={
+    json_inspect(b, content={
       "execute_command": { "enabled": true },
       "list_files": { "enabled": true },
       "read_file": { "enabled": true },
       "todo": { "enabled": true },
       "search_files": { "enabled": true },
-      "fix_moonbit_warnings": { "enabled": false },
-      "meta_write_to_file": { "enabled": true },
+      "write_to_file": { "enabled": true },
     })
     let (r, b) = @httpx.post_json(
       "http://localhost:\{server.port()}/v1/enabled-tools",
-      ["list_files", "read_file", "todo", "search_files", "meta_write_to_file"],
+      ["list_files", "read_file", "todo", "search_files", "write_to_file"],
     )
-    @json.inspect(r.code, content=200)
-    @json.inspect(b.json(), content={})
+    json_inspect(r.code, content=200)
+    json_inspect(b.json(), content={})
     let (r, b) = @http.get("http://localhost:\{server.port()}/v1/tools")
-    @json.inspect(r.code, content=200)
+    json_inspect(r.code, content=200)
     let b = b.json()
-    @json.inspect(b, content={
+    json_inspect(b, content={
       "execute_command": { "enabled": false },
       "list_files": { "enabled": true },
       "read_file": { "enabled": true },
       "todo": { "enabled": true },
       "search_files": { "enabled": true },
-      "fix_moonbit_warnings": { "enabled": false },
-      "meta_write_to_file": { "enabled": true },
+      "write_to_file": { "enabled": true },
     })
   })
 }
@@ -544,20 +479,20 @@ async test "GET /v1/system-prompt" (t : @test.Test) {
     let server = configure_server(mock)
     mock.group.spawn_bg(() => server.start(), no_wait=true)
     let (r, b) = @http.get("http://localhost:\{server.port()}/v1/system-prompt")
-    @json.inspect(r.code, content=200)
+    json_inspect(r.code, content=200)
     let b = b.json()
-    @json.inspect(b is String(text) && text.length() > 0, content=true)
+    json_inspect(b is String(text) && text.length() > 0, content=true)
     let (r, b) = @httpx.post_json(
       "http://localhost:\{server.port()}/v1/system-prompt",
       "New system prompt.",
     )
-    @json.inspect(r.code, content=200)
-    @json.inspect(b.json(), content={})
+    json_inspect(r.code, content=200)
+    json_inspect(b.json(), content={})
     let (r, b) = @http.get("http://localhost:\{server.port()}/v1/system-prompt")
-    @json.inspect(r.code, content=200)
+    json_inspect(r.code, content=200)
     let b = b.json()
-    @json.inspect(r.code, content=200)
-    @json.inspect(b, content="New system prompt.")
+    json_inspect(r.code, content=200)
+    json_inspect(b, content="New system prompt.")
   })
 }
 
@@ -568,20 +503,20 @@ async test "GET /v1/external-event/user-message" (t : @test.Test) {
     let server = configure_server(mock)
     mock.group.spawn_bg(() => server.start(), no_wait=true)
     let (r, b) = @http.get("http://localhost:\{server.port()}/v1/status")
-    @json.inspect(r.code, content=200)
-    @json.inspect(b.json(), content={ "status": "idle", "web_search": false })
+    json_inspect(r.code, content=200)
+    json_inspect(b.json(), content={ "status": "idle", "web_search": false })
     let (r, b) = @httpx.post_json(
       "http://localhost:\{server.port()}/v1/external-event/user-message",
       { "message": "Hello, Maria!" },
     )
-    @json.inspect(r.code, content=200)
-    @json.inspect(b.json(), content={ "success": true })
+    json_inspect(r.code, content=200)
+    json_inspect(b.json(), content={ "success": true })
     let (r, b) = @http.get(
       "http://localhost:\{server.port()}/v1/queued-messages",
     )
-    @json.inspect(r.code, content=200)
+    json_inspect(r.code, content=200)
     let b = b.json()
-    @json.inspect(b, content=[])
+    json_inspect(b, content=[])
   })
 }
 
@@ -595,12 +530,12 @@ async test "GET /v1/external-event/cancel" (t : @test.Test) {
       let (r, s) = @http.get_stream(
         "http://localhost:\{server.port()}/v1/events",
       )
-      @json.inspect(r.code, content=200)
+      json_inspect(r.code, content=200)
       @test_utils.ServerEvent::collect_events(s)
     })
     let (r, b) = @http.get("http://localhost:\{server.port()}/v1/status")
-    @json.inspect(r.code, content=200)
-    @json.inspect(b.json(), content={ "status": "idle", "web_search": false })
+    json_inspect(r.code, content=200)
+    json_inspect(b.json(), content={ "status": "idle", "web_search": false })
     let (r, b) = @httpx.post_json(
       "http://localhost:\{server.port()}/v1/message",
       {
@@ -610,12 +545,12 @@ async test "GET /v1/external-event/cancel" (t : @test.Test) {
         },
       },
     )
-    @json.inspect(r.code, content=200)
+    json_inspect(r.code, content=200)
     let b = b.json()
     guard b is { "id": String(_), "queued": queued, .. } else {
       fail("Invalid response body: \{b.stringify(indent=2)}")
     }
-    @json.inspect(queued, content=false)
+    json_inspect(queued, content=false)
     let (r, b) = @httpx.post_json(
       "http://localhost:\{server.port()}/v1/message",
       {
@@ -625,85 +560,27 @@ async test "GET /v1/external-event/cancel" (t : @test.Test) {
         },
       },
     )
-    @json.inspect(r.code, content=200)
+    json_inspect(r.code, content=200)
     let b = b.json()
     guard b is { "id": String(_), "queued": queued, .. } else {
       fail("Invalid response body: \{b.stringify(indent=2)}")
     }
-    @json.inspect(queued, content=true)
+    json_inspect(queued, content=true)
     let (r, _) = @httpx.post_json(
       "http://localhost:\{server.port()}/v1/external-event/cancel",
       {},
     )
-    @json.inspect(r.code, content=200)
+    json_inspect(r.code, content=200)
     let events = collector.wait()
-    @json.inspect(
+    json_inspect(
       events
       .filter(e => e is Maria(event) && event.desc is MessageUnqueued(_))
       .length(),
       content=1,
     )
-    @json.inspect(
+    json_inspect(
       events.filter(e => e is Maria(event) && event.desc is Cancelled).length(),
       content=1,
-    )
-  })
-}
-
-///|
-#skip
-async test "GET /v1/external-event/diagnostics" (t : @test.Test) {
-  @mock.run(t, mock => {
-    let server = configure_server(mock, model="mock:claude-haiku-4.5")
-    mock.group.spawn_bg(() => server.start(), no_wait=true)
-    let collector = mock.group.spawn(() => {
-      let (r, s) = @http.get_stream(
-        "http://localhost:\{server.port()}/v1/events",
-      )
-      @json.inspect(r.code, content=200)
-      @test_utils.ServerEvent::collect_events(s)
-    })
-    mock.add_json_tree({
-      "moon.mod.json": (
-        #|{ "name": "example", "version": "0.1.0" }
-      ),
-      "moon.pkg.json": (
-        #|{ }
-      ),
-      "example.mbt": (
-        #|///|
-        #|let x : Int = "string"
-      ),
-      "example2.mbt": (
-        #|fn main() {
-        #|  let y = "hello"
-        #|}
-      ),
-    })
-    let moon = @moon.Module::load(mock.cwd.path())
-    moon.check()
-    let diagnostics = moon.diagnostics()
-    let _ = @httpx.post_json("http://localhost:\{server.port()}/v1/message", {
-      "message": {
-        "role": "user",
-        "content": "Can you please fix the MoonBit project so that it is free from errors and warnings?",
-      },
-    })
-    let _ = @httpx.post_json(
-      "http://localhost:\{server.port()}/v1/external-event/diagnostics",
-      { "diagnostics": diagnostics.to_json() },
-    )
-    let _ = @httpx.post_json(
-      "http://localhost:\{server.port()}/v1/external-event/cancel",
-      {},
-    )
-    let events = collector.wait()
-    @json.inspect(
-      events
-      .filter(e => e is Maria(event) && event.desc is Diagnostics(_))
-      .length() >
-      0,
-      content=true,
     )
   })
 }

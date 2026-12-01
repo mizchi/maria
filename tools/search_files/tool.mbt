@@ -1,26 +1,32 @@
 ///|
+using @path {type Path}
+
+///|
 /// Search result structure matching Python version
+#derive(ToJson, FromJson)
 priv struct SearchResult {
   context : String
-  line_number : Int
+  line_number : Int32
   match_line : String
   path : String
-} derive(ToJson, FromJson)
+}
 
 ///|
 /// Error types for search operations
+#derive(ToJson, Debug)
 priv suberror SearchError {
   FileReadError(path~ : String, error~ : String)
   MoonAnalysisError(query~ : String, error~ : String)
-} derive(ToJson, Show)
+}
 
 ///|
 /// Search kind enumeration
+#derive(ToJson, FromJson)
 priv enum SearchKind {
   Regex
   MoonbitDefinition
   MoonbitReferences
-} derive(ToJson, FromJson)
+}
 
 ///|
 /// Parse search kind from string
@@ -39,7 +45,7 @@ async fn collect_files_recursive(
   directory : String,
   file_pattern : String,
   base_dir : String,
-  want_respect_gitignore? : Bool = true,
+  want_respect_gitignore~ : Bool = true,
   does_respect_gitignore~ : Ref[Bool],
 ) -> Array[String] {
   let results = []
@@ -49,7 +55,10 @@ async fn collect_files_recursive(
       if entry.name is ".git" {
         continue
       }
-      if (try? @git.is_ignored(entry.path, cwd=base_dir)) is Ok(ignored) {
+      if (Ok(@git.is_ignored(entry.path, cwd=base_dir)) catch {
+          error => Err(error)
+        })
+        is Ok(ignored) {
         if ignored {
           continue
         }
@@ -57,7 +66,7 @@ async fn collect_files_recursive(
         does_respect_gitignore.val = false
       }
     }
-    let full_path = @pathx.join(directory, entry.name)
+    let full_path = Path::join(directory, entry.name).to_string()
     match entry.kind {
       Directory => {
         // Recursively collect from subdirectories
@@ -83,14 +92,14 @@ async fn collect_files_recursive(
 
 ///|
 /// Simple glob pattern matching (supports * wildcard)
-fn matches_pattern(filename : String, pattern : String) -> Bool raise {
+fn matches_pattern(filename : String, pattern : String) -> Bool {
   if pattern == "*" {
     return true
   }
 
   // Handle simple *.ext patterns
   if pattern.has_prefix("*.") {
-    let extension = pattern[2:].to_string()
+    let extension = pattern[2:].to_owned()
     return filename.has_suffix(".\{extension}")
   }
 
@@ -103,7 +112,7 @@ fn matches_pattern(filename : String, pattern : String) -> Bool raise {
 async fn search_in_file(
   file_path : String,
   regex : @regexp.Regexp,
-  context_lines : Int,
+  context_lines : Int32,
   base_dir : String,
 ) -> Array[SearchResult] raise SearchError {
   let content = @fsx.read_file(file_path) catch {
@@ -113,16 +122,21 @@ async fn search_in_file(
   }
   let lines = content.split("\n").collect() // Convert to Array
   let results = []
-  let relative_path = @pathx.relative(base_dir, file_path) catch {
-    _ => file_path // fallback to absolute path if relative fails
+  let relative_path = {
+    let result = Path::relative(file_path, base=base_dir).to_string()
+    if result.is_empty() {
+      "."
+    } else {
+      result
+    }
   }
   for i = 0; i < lines.length(); i = i + 1 {
     let line = lines[i]
     let match_result = regex.execute(line)
     if match_result.matched() { // Use execute and check matched()
       // Generate context
-      let context_start = Int::max(0, i - context_lines)
-      let context_end = Int::min(lines.length(), i + context_lines + 1)
+      let context_start = Int32::max(0, i - context_lines)
+      let context_end = Int32::min(lines.length(), i + context_lines + 1)
       let context_lines_arr = []
       for j = context_start; j < context_end; j = j + 1 {
         context_lines_arr.push("\{j + 1}: \{lines[j]}")
@@ -130,7 +144,7 @@ async fn search_in_file(
       let result = SearchResult::{
         context: context_lines_arr.join("\n"),
         line_number: i + 1,
-        match_line: line.to_string(), // Convert StringView to String
+        match_line: line.to_owned(), // Convert StringView to String
         path: relative_path,
       }
       results.push(result)
@@ -209,20 +223,22 @@ async fn check_path(path : String) -> (Bool, Bool) { // (exists, is_file)
 
 ///|
 /// Structured search result for JSON output
+#derive(ToJson, FromJson)
 priv struct SearchResultData {
   kind : SearchKind
   query : String
   path : String
   file_pattern : String
-  context_lines : Int
-  total_matches : Int
+  context_lines : Int32
+  total_matches : Int32
   results : Array[SearchResult]
   truncated : Bool
   message : String
-} derive(ToJson, FromJson)
+}
 
 ///|
 /// Structured MoonBit tool result for JSON output
+#derive(ToJson, FromJson)
 priv struct MoonbitToolResult {
   kind : SearchKind
   query : String
@@ -230,16 +246,22 @@ priv struct MoonbitToolResult {
   working_directory : String
   output : String
   message : String
-} derive(ToJson, FromJson)
+}
 
 ///|
+#derive(ToJson, FromJson)
 enum SearchFilesResult {
   SearchResultData(SearchResultData)
   MoonbitToolResult(MoonbitToolResult)
-} derive(ToJson, FromJson)
+}
 
 ///|
-pub impl Show for SearchFilesResult with output(
+impl @tool.ToolOutput for SearchFilesResult with fn to_message(self) {
+  @ai.tool_message(content=self.to_string(), tool_call_id="")
+}
+
+///|
+pub impl Show for SearchFilesResult with fn output(
   self : SearchFilesResult,
   logger : &Logger,
 ) -> Unit {
@@ -281,7 +303,7 @@ const MoonBitIdeEnabled : Bool = false
 async fn search_files_impl(
   args : Json,
   cwd : String,
-) -> @tool.ToolResult[SearchFilesResult] noraise {
+) -> @tool.ToolResult noraise {
   // Extract parameters with validation
   guard args
     is {
@@ -290,12 +312,12 @@ async fn search_files_impl(
       "kind": String(kind_str),
       ..
     } else {
-    return @tool.error(
+    return @tool.failed(
       "Error: 'path', 'regex' and 'kind' parameters are required",
     )
   }
   let context_lines = match args {
-    { "context_lines": Number(cl, ..), .. } => Int::max(0, cl.to_int())
+    { "context_lines": Number(cl, ..), .. } => Int32::max(0, cl.to_int())
     _ => 2
   }
   let file_pattern = match args {
@@ -309,7 +331,7 @@ async fn search_files_impl(
   //
   let search_path = if search_path.length() > 0 && search_path.has_prefix("~") {
     let os_home = @os.home() catch {
-      _ => return @tool.error("failed to get HOME directory")
+      _ => return @tool.failed("failed to get HOME directory")
     }
     search_path.replace(old="~", new=os_home)
   } else {
@@ -322,15 +344,15 @@ async fn search_files_impl(
 
   // Parse search kind
   guard SearchKind::from_string(kind_str) is Some(search_kind) else {
-    @tool.error(
+    @tool.failed(
       "Error: Invalid search kind '\{kind_str}'. Must be 'regex', 'moonbit_definition', or 'moonbit_references'",
     )
   }
   // Resolve search path
-  let absolute_search_path = if @pathx.is_absolute(search_path) {
+  let absolute_search_path = if Path::is_absolute(search_path) {
     search_path
   } else {
-    @pathx.join(cwd, search_path)
+    Path::join(cwd, search_path).to_string()
   }
   try {
     // Handle MoonBit symbol searches
@@ -339,10 +361,10 @@ async fn search_files_impl(
         let path_result = check_path(absolute_search_path)
         let exists = path_result.0
         let is_file = path_result.1
-        if not(exists) {
-          @tool.error("Error: Directory not found: \{search_path}")
+        if !exists {
+          @tool.failed("Error: Directory not found: \{search_path}")
         } else if is_file {
-          @tool.error(
+          @tool.failed(
             "Error: Path must be a directory for MoonBit definition search: \{search_path}",
           )
         } else {
@@ -360,21 +382,21 @@ async fn search_files_impl(
             output,
             message,
           }
-          @tool.ok(MoonbitToolResult(result))
+          @tool.success(MoonbitToolResult(result))
         }
       }
       MoonbitDefinition =>
-        @tool.error(
+        @tool.failed(
           "Error: MoonBit IDE features are not enabled in this build.",
         )
       MoonbitReferences if MoonBitIdeEnabled => {
         let path_result = check_path(absolute_search_path)
         let exists = path_result.0
         let is_file = path_result.1
-        if not(exists) {
-          @tool.error("Error: Directory not found: \{search_path}")
+        if !exists {
+          @tool.failed("Error: Directory not found: \{search_path}")
         } else if is_file {
-          @tool.error(
+          @tool.failed(
             "Error: Path must be a directory for MoonBit references search: \{search_path}",
           )
         } else {
@@ -392,11 +414,11 @@ async fn search_files_impl(
             output,
             message,
           }
-          @tool.ok(MoonbitToolResult(result))
+          @tool.success(MoonbitToolResult(result))
         }
       }
       MoonbitReferences =>
-        @tool.error(
+        @tool.failed(
           "Error: MoonBit IDE features are not enabled in this build.",
         )
       Regex => {
@@ -404,14 +426,14 @@ async fn search_files_impl(
         let path_result = check_path(absolute_search_path)
         let exists = path_result.0
         let is_file = path_result.1
-        if not(exists) {
-          @tool.error("Error: Search path not found: \{search_path}")
+        if !exists {
+          @tool.failed("Error: Search path not found: \{search_path}")
         } else {
           // Compile regex
           let regex_result = @regexp.compile(search_pattern) catch {
-            error => return @tool.error("Invalid regex pattern: \{error}")
+            error => return @tool.failed("Invalid regex pattern: \{error}")
           }
-          let does_respect_gitignore = Ref::new(true)
+          let does_respect_gitignore = Ref(true)
 
           // Collect files to search
           let files_to_search = if is_file {
@@ -473,27 +495,27 @@ async fn search_files_impl(
             truncated,
             message,
           }
-          @tool.ok(SearchResultData(result))
+          @tool.success(SearchResultData(result))
         }
       }
     }
   } catch {
     SearchError::FileReadError(path~, error~) =>
-      @tool.error("Could not read file '\{path}': \{error}")
+      @tool.failed("Could not read file '\{path}': \{error}")
     SearchError::MoonAnalysisError(query~, error~) =>
-      @tool.error("Error performing MoonBit analysis for '\{query}': \{error}")
-    error => @tool.error("Error searching files: \{error}", error~)
+      @tool.failed("Error performing MoonBit analysis for '\{query}': \{error}")
+    error => @tool.failed("Error searching files: \{error}")
   }
 }
 
 ///|
 /// Main search files tool implementation
-pub fn new(cwd : String) -> @tool.Tool[SearchFilesResult] {
+pub fn new(cwd : String) -> @tool.Tool {
   @tool.new(
     description="Search for patterns in files with three distinct modes: regex-based file content search, fuzzy symbolic search for MoonBit definitions, and MoonBit references search. This tool performs searches through files in the specified directory or file, displaying matches with context lines (configurable, default 2 lines before and after each match). Use 'regex' kind for traditional pattern matching in code/text, 'moonbit_definition' kind for finding MoonBit symbol definitions with fuzzy matching (symbol names can be imprecise), or 'moonbit_references' kind for finding all references to a MoonBit symbol.",
     name="search_files",
     schema~,
-    @tool.ToolFn(async fn(args) -> @tool.ToolResult[SearchFilesResult] noraise {
+    @tool.ToolFn(async fn(args) -> @tool.ToolResult noraise {
       search_files_impl(args, cwd)
     }),
   )
@@ -655,3 +677,12 @@ pub let prompt : String =
   #|
   #|Search results omit for brevity.
   #|
+
+///|
+pub extend SearchFilesResult with ToJson::{to_json}
+
+///|
+pub extend SearchFilesResult with @moonbitlang/core/json.FromJson::{from_json}
+
+///|
+pub extend SearchFilesResult with Show::{to_string, output}

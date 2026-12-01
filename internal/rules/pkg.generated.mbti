@@ -1,10 +1,12 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "moonbitlang/maria/internal/rules"
 
-import(
-  "moonbitlang/maria/ai"
-  "moonbitlang/maria/internal/pino"
-)
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "moonbitlang/maria/ai",
+  "moonbitlang/maria/internal/pino",
+}
 
 // Values
 
@@ -16,6 +18,7 @@ pub fn Loader::apply(Self, Array[@ai.Message]) -> Unit
 pub async fn Loader::load(Self) -> Unit
 pub fn Loader::new(String, logger~ : @pino.Logger) -> Self
 
+#derive(@debug.Debug, @json.ToJson)
 pub struct Rule {
   description : String?
   globs : Array[String]
@@ -23,17 +26,17 @@ pub struct Rule {
   content : String
   source : Source
 }
-pub impl Show for Rule
-pub impl ToJson for Rule
+pub fn Rule::to_json(Self) -> @json.Json
+pub fn Rule::to_repr(Self) -> @debug.Repr
 
+#derive(@debug.Debug, @json.ToJson)
 pub enum Source {
   Global
   Local
 }
-pub impl Show for Source
-pub impl ToJson for Source
+pub fn Source::to_json(Self) -> @json.Json
+pub fn Source::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 
 // Traits
-
